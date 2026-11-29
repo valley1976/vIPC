@@ -1,0 +1,11 @@
+syntax = "proto3";
+
+package example_msgs;
+
+// Schema source for the custom-message extension example. The corresponding
+// FileDescriptorSet is checked in as custom_message.desc and embedded in
+// src/custom_message.cpp; no generator runs at build time.
+message CustomMessage {
+  string text = 1;
+  uint32 id = 2;
+}

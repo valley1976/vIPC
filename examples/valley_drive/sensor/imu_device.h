@@ -9,14 +9,14 @@
 #include <string>
 
 
-#include "common/sensor_types.h"
+#include "common/foxglove_messages.h"
 
 namespace sensor_sim {
 
 
 class ImuDevice {
 public:
-    using DataCallback = std::function<void(const ImuData&, uint32_t)>;
+    using DataCallback = std::function<void(const foxglove::Imu&, uint32_t)>;
 
     ImuDevice(const std::string& name, const std::string& channel_name);
     ~ImuDevice();

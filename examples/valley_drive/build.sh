@@ -43,7 +43,20 @@ if ! is_valley_sdk "$sdk"; then
 fi
 sdk="$(cd "$sdk" && pwd)"
 
-build_dir="${VALLEY_BUILD_DIR:-$root/build/valley_drive}"
+build_dir="${VALLEY_BUILD_DIR:-$root/build/valley_drive_linux}"
+build_type="${VALLEY_RUNTIME_BUILD_TYPE:-Release}"
+
+case "$(uname -s)" in
+    Linux*) runtime_os=Linux ;;
+    Darwin*) runtime_os=Darwin ;;
+    MINGW*|MSYS*|CYGWIN*) runtime_os=Windows ;;
+    *) runtime_os="$(uname -s)" ;;
+esac
+case "$arch_name" in
+    x86_64|amd64) runtime_arch=x86_64 ;;
+    aarch64|arm64) runtime_arch=aarch64 ;;
+    *) runtime_arch="$arch_name" ;;
+esac
 
 prefix_path="$sdk"
 if [[ -n "${VALLEY_CMAKE_PREFIX_PATH:-}" ]]; then
@@ -53,7 +66,7 @@ fi
 cmake_args=(
     -S "$script_dir"
     -B "$build_dir"
-    -DCMAKE_BUILD_TYPE=Release
+    -DCMAKE_BUILD_TYPE="$build_type"
     "-DCMAKE_PREFIX_PATH=$prefix_path"
 )
 if [[ -n "${VALLEY_CONAN_TOOLCHAIN:-}" ]]; then
@@ -62,16 +75,35 @@ fi
 if [[ -n "${VALLEY_ASIO_INCLUDE:-}" ]]; then
     cmake_args+=("-DVALLEY_ASIO_INCLUDE=$VALLEY_ASIO_INCLUDE")
 fi
+if [[ -n "${FOXGLOVE_MESSAGES_DIR:-}" ]]; then
+    cmake_args+=("-DFOXGLOVE_MESSAGES_DIR=$FOXGLOVE_MESSAGES_DIR")
+fi
+if [[ -n "${VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES:-}" ]]; then
+    cmake_args+=("-DVALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=$VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES")
+fi
 
 if ! cmake "${cmake_args[@]}"; then
     echo "build.sh: cmake configure failed; set VALLEY_CMAKE_PREFIX_PATH to dependency configs or VALLEY_CONAN_TOOLCHAIN" >&2
     exit 1
 fi
-cmake --build "$build_dir" --parallel
+cmake --build "$build_dir" --parallel --config "$build_type"
 
 exe="$build_dir/valley_drive"
+if [[ ! -x "$exe" && -x "$build_dir/$build_type/valley_drive" ]]; then
+    exe="$build_dir/$build_type/valley_drive"
+fi
 if [[ -x "$exe" ]]; then
+    runtime_dir="$root/_runtime/${runtime_os}_${runtime_arch}_${build_type}/valley_drive"
+    mkdir -p "$runtime_dir"
+    cp "$exe" "$runtime_dir/valley_drive"
+    for name in run_demo.ps1 run_demo.sh topology.json; do
+        if [[ -f "$script_dir/$name" ]]; then
+            cp "$script_dir/$name" "$runtime_dir/$name"
+        fi
+    done
+    chmod +x "$runtime_dir/run_demo.sh" 2>/dev/null || true
     echo "built: $exe"
+    echo "runtime: $runtime_dir"
 else
     echo "built in: $build_dir"
 fi

@@ -1,0 +1,133 @@
+{
+  "title": "foxglove.Imu",
+  "description": "An IMU measurement",
+  "$comment": "Derived from the foxglove-sdk Imu flatbuffer schema",
+  "type": "object",
+  "properties": {
+    "timestamp": {
+      "type": "object",
+      "title": "time",
+      "properties": {
+        "sec": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nsec": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999999999
+        }
+      },
+      "description": "Timestamp of IMU measurement"
+    },
+    "frame_id": {
+      "type": "string",
+      "description": "Frame of reference"
+    },
+    "orientation": {
+      "title": "foxglove.Quaternion",
+      "description": "Orientation in 3D space",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "description": "x value"
+        },
+        "y": {
+          "type": "number",
+          "description": "y value"
+        },
+        "z": {
+          "type": "number",
+          "description": "z value"
+        },
+        "w": {
+          "type": "number",
+          "description": "w value"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "w"
+      ]
+    },
+    "angular_velocity": {
+      "title": "foxglove.Vector3",
+      "description": "Angular velocity in rad/s",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "linear_acceleration": {
+      "title": "foxglove.Vector3",
+      "description": "Linear acceleration in m/s^2",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "orientation_covariance": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 9,
+      "maxItems": 9
+    },
+    "angular_velocity_covariance": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 9,
+      "maxItems": 9
+    },
+    "linear_acceleration_covariance": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 9,
+      "maxItems": 9
+    }
+  },
+  "required": [
+    "timestamp",
+    "frame_id",
+    "orientation",
+    "angular_velocity",
+    "linear_acceleration",
+    "orientation_covariance",
+    "angular_velocity_covariance",
+    "linear_acceleration_covariance"
+  ]
+}

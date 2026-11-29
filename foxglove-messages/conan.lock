@@ -1,0 +1,14 @@
+{
+    "version": "0.5",
+    "requires": [
+        "zstd/1.5.5#a4398ab5244b10fb081eeac217b5ef9f%1760955096.505",
+        "zlib/1.3.1#cac0f6daea041b0ccf42934163defb20%1765284699.337",
+        "protobuf/3.21.12#f4b3baecdc1169c9db2a96e395ca5462%1772206664.866",
+        "mcap/2.1.1#d11539f5735a4ba67cdc3192406a4be3%1760475051.009",
+        "lz4/1.9.4#a2f02ad3908618757c68d3618256a196%1775037236.076",
+        "flatbuffers/25.9.23#f7756a957848ee87fc4f5c8b5c14fd90%1762419197.476"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}

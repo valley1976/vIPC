@@ -56,17 +56,16 @@ bool ImuDevice::is_running() const
 
 void ImuDevice::generate_sample()
 {
-    ImuData data;
-    data.timestamp = Timestamp::now();
-    std::snprintf(data.frame_id, sizeof data.frame_id, "%s",
-                  channel_name_.c_str());
-    data.orientation[0] = 0.0;
-    data.orientation[1] = 0.0;
-    data.orientation[2] = std::sin(time_) * 0.01;
-    data.orientation[3] = 1.0;
-    data.angular_velocity[2] = 0.01 + std::sin(time_) * 0.001;
-    data.linear_acceleration[0] = std::sin(time_ * 2.0) * 0.1;
-    data.linear_acceleration[1] = std::cos(time_ * 2.0) * 0.1;
+    foxglove::Imu data;
+    data.timestamp = foxglove::Timestamp::now();
+    data.frame_id = channel_name_;
+    data.orientation.x = 0.0;
+    data.orientation.y = 0.0;
+    data.orientation.z = std::sin(time_) * 0.01;
+    data.orientation.w = 1.0;
+    data.angular_velocity.z = 0.01 + std::sin(time_) * 0.001;
+    data.linear_acceleration.x = std::sin(time_ * 2.0) * 0.1;
+    data.linear_acceleration.y = std::cos(time_ * 2.0) * 0.1;
 
     if (callback_)
         callback_(data, sequence_);

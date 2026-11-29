@@ -74,28 +74,60 @@ $buildDir = if ($env:VALLEY_BUILD_DIR) {
 } else {
     Join-Path $scriptDir 'build-windows'
 }
+$buildType = if ($env:VALLEY_RUNTIME_BUILD_TYPE) {
+    $env:VALLEY_RUNTIME_BUILD_TYPE
+} else {
+    'Release'
+}
 
 cmake -S $scriptDir -B $buildDir `
-    -DCMAKE_BUILD_TYPE=Release `
+    -DCMAKE_BUILD_TYPE=$buildType `
     -DCMAKE_PREFIX_PATH="$sdk"
-cmake --build $buildDir --config Release
+cmake --build $buildDir --config $buildType
 
 $env:PATH = (Join-Path $sdk 'bin') + ';' + $env:PATH
-$exeDir = if (Test-Path (Join-Path $buildDir 'Release')) {
-    Join-Path $buildDir 'Release'
+$exeDir = if (Test-Path (Join-Path $buildDir $buildType)) {
+    Join-Path $buildDir $buildType
 } else {
     $buildDir
 }
 
+$archRaw = if ($env:PROCESSOR_ARCHITEW6432) {
+    $env:PROCESSOR_ARCHITEW6432
+} else {
+    $env:PROCESSOR_ARCHITECTURE
+}
+if (-not $archRaw) {
+    $archRaw = 'x86_64'
+}
+$runtimeArch = switch -Regex ($archRaw) {
+    '^(AMD64|x86_64)$' { 'x86_64' }
+    '^(ARM64|aarch64)$' { 'aarch64' }
+    default { $archRaw.ToLower() }
+}
+$runtimeOs = if ($env:OS -eq 'Windows_NT') { 'Windows' } else { 'Linux' }
+$runtimeDir = Join-Path $root `
+    "_runtime\${runtimeOs}_${runtimeArch}_${buildType}\minimal"
+New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
+foreach ($name in @('minimal_channel', 'minimal_event',
+                    'minimal_synchronized', 'minimal_serve')) {
+    $source = Join-Path $exeDir "$name.exe"
+    if (Test-Path $source) {
+        Copy-Item -LiteralPath $source `
+            -Destination (Join-Path $runtimeDir "$name.exe") -Force
+    }
+}
+Write-Host "runtime: $runtimeDir"
+
 foreach ($name in @('minimal_channel', 'minimal_event',
                     'minimal_synchronized')) {
-    & (Join-Path $exeDir "$name.exe")
+    & (Join-Path $runtimeDir "$name.exe")
     if ($LASTEXITCODE -ne 0) {
         throw "$name failed with exit code $LASTEXITCODE"
     }
 }
 
-$serveExe = Join-Path $exeDir 'minimal_serve.exe'
+$serveExe = Join-Path $runtimeDir 'minimal_serve.exe'
 if (Test-Path $serveExe) {
     & $serveExe
     if ($LASTEXITCODE -ne 0) {

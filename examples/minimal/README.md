@@ -58,6 +58,9 @@ Windows：
 ```
 
 脚本会依次运行全部已构建示例；`minimal_serve` 未构建时显示 skip。
+构建后的可执行文件会复制到
+`_runtime/<OS>_<ARCH>_<BuildType>/minimal/`，例如
+`_runtime/Windows_x86_64_Release/minimal/`。
 
 也可以显式指定 SDK：
 

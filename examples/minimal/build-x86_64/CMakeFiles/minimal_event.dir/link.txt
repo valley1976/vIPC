@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -DNDEBUG CMakeFiles/minimal_event.dir/minimal_event.cpp.o -o minimal_event  -Wl,-rpath,/mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/lib /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/lib/libipc.so -lpthread

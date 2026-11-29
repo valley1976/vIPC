@@ -18,6 +18,9 @@ if ($Duration -lt 10) {
 }
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+if ((Split-Path -Leaf $root) -eq '_runtime') {
+    $root = Split-Path -Parent $root
+}
 
 function Test-ValleySdk([string]$Path) {
     if (-not $Path) {
@@ -94,7 +97,21 @@ $exe = if ($ExampleExe) {
         Join-Path $root $ExampleExe
     }
 } else {
-    $candidates = @(
+    $runtimeCandidates = @()
+    $localExe = Join-Path $PSScriptRoot "valley_drive.exe"
+    if (Test-Path $localExe) {
+        $runtimeCandidates += $localExe
+    }
+    $runtimeRoot = Join-Path $root "_runtime"
+    if (Test-Path $runtimeRoot) {
+        $runtimeCandidates += Get-ChildItem $runtimeRoot -Directory `
+                -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending |
+            ForEach-Object {
+                Join-Path $_.FullName "valley_drive\valley_drive.exe"
+            }
+    }
+    $candidates = @($runtimeCandidates) + @(
         (Join-Path $bin_dir "valley_drive.exe"),
         (Join-Path $root "build\valley_drive_win\Release\valley_drive.exe"),
         (Join-Path $root "build\valley_drive\Release\valley_drive.exe"),

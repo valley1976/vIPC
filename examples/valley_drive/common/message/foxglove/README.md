@@ -4,6 +4,9 @@ See [Foxglove Schemas documentation](https://docs.foxglove.dev/docs/visualizatio
 
 All schemas are generated from [schemas.ts](/internal/schemas.ts).
 
+> `jsonschema/Imu.json` is derived from `flatbuffer/Imu.fbs` for the example;
+> the vendored upstream JSON schema set does not include `Imu`.
+
 ## Optional fields
 
 Optional message fields may be omitted. When omitted, the consumer (e.g. a Foxglove panel) determines the behavior.

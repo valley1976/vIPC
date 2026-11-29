@@ -49,18 +49,45 @@ fi
 sdk="$(cd "$sdk" && pwd)"
 
 build_dir="${VALLEY_BUILD_DIR:-$script_dir/build-${host_arch}}"
+build_type="${VALLEY_RUNTIME_BUILD_TYPE:-Release}"
+
+case "$(uname -s)" in
+    Linux*) runtime_os=Linux ;;
+    Darwin*) runtime_os=Darwin ;;
+    MINGW*|MSYS*|CYGWIN*) runtime_os=Windows ;;
+    *) runtime_os="$(uname -s)" ;;
+esac
+case "$host_arch" in
+    x86_64|amd64) runtime_arch=x86_64 ;;
+    aarch64|arm64) runtime_arch=aarch64 ;;
+    *) runtime_arch="$host_arch" ;;
+esac
 
 cmake -S "$script_dir" -B "$build_dir" \
-    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_BUILD_TYPE="$build_type" \
     -DCMAKE_PREFIX_PATH="$sdk"
-cmake --build "$build_dir" --parallel
+cmake --build "$build_dir" --parallel --config "$build_type"
+
+exe_dir="$build_dir"
+if [[ -d "$build_dir/$build_type" ]]; then
+    exe_dir="$build_dir/$build_type"
+fi
+
+runtime_dir="$root/_runtime/${runtime_os}_${runtime_arch}_${build_type}/minimal"
+mkdir -p "$runtime_dir"
+for name in minimal_channel minimal_event minimal_synchronized minimal_serve; do
+    if [[ -x "$exe_dir/$name" ]]; then
+        cp "$exe_dir/$name" "$runtime_dir/$name"
+    fi
+done
+echo "runtime: $runtime_dir"
 
 export LD_LIBRARY_PATH="$sdk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-"$build_dir/minimal_channel"
-"$build_dir/minimal_event"
-"$build_dir/minimal_synchronized"
-if [[ -x "$build_dir/minimal_serve" ]]; then
-    "$build_dir/minimal_serve"
+"$runtime_dir/minimal_channel"
+"$runtime_dir/minimal_event"
+"$runtime_dir/minimal_synchronized"
+if [[ -x "$runtime_dir/minimal_serve" ]]; then
+    "$runtime_dir/minimal_serve"
 else
     echo "skip minimal_serve (serve package not found)"
 fi

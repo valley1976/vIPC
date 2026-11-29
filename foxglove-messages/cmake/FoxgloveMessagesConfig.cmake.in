@@ -1,0 +1,56 @@
+@PACKAGE_INIT@
+
+# foxglove_messages CMake package.
+#
+# This package is normally consumed with the Conan 2 CMakeDeps/CMakeToolchain
+# generators active. If you install the SDK outside Conan, provide these
+# packages yourself (Protobuf, MCAP, and optionally FlatBuffers).
+
+include(CMakeFindDependencyMacro)
+
+# Protobuf's package name is inconsistent across packagings: CMake's built-in
+# module is "Protobuf" (sets Protobuf_FOUND), while Conan's CMakeDeps config is
+# "protobuf" (protobuf-config.cmake). Prefer config mode so a Conan-built
+# package wins over the system FindProtobuf module; fall back to module mode
+# when no config exists.
+set(_foxglove_messages_saved_prefer_config "${CMAKE_FIND_PACKAGE_PREFER_CONFIG}")
+set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)
+find_dependency(Protobuf)
+set(CMAKE_FIND_PACKAGE_PREFER_CONFIG "${_foxglove_messages_saved_prefer_config}")
+unset(_foxglove_messages_saved_prefer_config)
+# The adapter links MCAP PRIVATE, but because foxglove_mcap_adapter is a static
+# library, CMake records that dependency as $<LINK_ONLY:mcap::mcap> in the
+# exported target. The target must therefore exist for consumers.
+find_dependency(mcap)
+
+if(@FOXGLOVE_MESSAGES_WITH_FLATBUFFERS@)
+  find_dependency(flatbuffers)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/foxglove_messagesTargets.cmake")
+
+# Optional find_package COMPONENTS:
+#   protobuf, flatbuffer, ros1, ros2, adapter, headers
+# A component that was not built (or was trimmed at configure time) is marked
+# unavailable so find_package(... COMPONENTS ...) fails instead of silently
+# linking a missing target.
+set(foxglove_messages_protobuf_FOUND TRUE)
+set(foxglove_messages_headers_FOUND TRUE)
+set(foxglove_messages_adapter_FOUND TRUE)
+if(TARGET foxglove::foxglove_messages_flatbuffer)
+  set(foxglove_messages_flatbuffer_FOUND TRUE)
+else()
+  set(foxglove_messages_flatbuffer_FOUND FALSE)
+endif()
+if(TARGET foxglove::foxglove_messages_ros1)
+  set(foxglove_messages_ros1_FOUND TRUE)
+else()
+  set(foxglove_messages_ros1_FOUND FALSE)
+endif()
+if(TARGET foxglove::foxglove_messages_ros2)
+  set(foxglove_messages_ros2_FOUND TRUE)
+else()
+  set(foxglove_messages_ros2_FOUND FALSE)
+endif()
+
+check_required_components(foxglove_messages)

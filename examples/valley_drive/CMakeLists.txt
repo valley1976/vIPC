@@ -9,10 +9,37 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
+find_package(nlohmann_json CONFIG REQUIRED)
 
-# serveConfig.cmake 会 find_dependency(asio)；公开头不需要 asio，
-# 因此优先使用本地 shim，避免 SDK 使用方额外安装 asio / mcap。
+option(VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES
+  "Use the foxglove-messages project for Foxglove message encoding" ON)
+set(FOXGLOVE_MESSAGES_DIR
+  "${CMAKE_CURRENT_SOURCE_DIR}/../../foxglove-messages"
+  CACHE PATH "Path to the foxglove-messages project")
+get_filename_component(FOXGLOVE_MESSAGES_DIR
+  "${FOXGLOVE_MESSAGES_DIR}" ABSOLUTE)
+set(asio_DIR "${CMAKE_CURRENT_LIST_DIR}/cmake/asio" CACHE PATH
+  "Local asio shim for serve's find_dependency")
+# foxglove-messages 只启用 ROS 2 编码路径；protobuf / mcap shim 只满足
+# 它的 configure 检查，adapter 和 protobuf 库不会构建。
 list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+
+if (VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES)
+  if (NOT EXISTS "${FOXGLOVE_MESSAGES_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+      "foxglove-messages not found at ${FOXGLOVE_MESSAGES_DIR}; "
+      "set FOXGLOVE_MESSAGES_DIR or -DVALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=OFF")
+  endif()
+  set(FOXGLOVE_MESSAGES_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(FOXGLOVE_MESSAGES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(FOXGLOVE_MESSAGES_WITH_FLATBUFFERS OFF CACHE BOOL "" FORCE)
+  set(FOXGLOVE_MESSAGES_WITH_ROS1 OFF CACHE BOOL "" FORCE)
+  set(FOXGLOVE_MESSAGES_WITH_ROS2 ON CACHE BOOL "" FORCE)
+  add_subdirectory("${FOXGLOVE_MESSAGES_DIR}"
+                   "${CMAKE_CURRENT_BINARY_DIR}/foxglove_messages"
+                   EXCLUDE_FROM_ALL)
+endif()
 
 find_package(data REQUIRED)
 
@@ -33,6 +60,23 @@ find_package(exec REQUIRED)
 find_package(serve CONFIG REQUIRED)
 find_package(ipc REQUIRED)
 
+set(VALLEY_FOXGLOVE_SCHEMA_DIR
+    "${CMAKE_CURRENT_SOURCE_DIR}/common/message/foxglove/jsonschema")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json")
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
+     VALLEY_FOXGLOVE_RAW_IMAGE)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
+     VALLEY_FOXGLOVE_LASER_SCAN)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json"
+     VALLEY_FOXGLOVE_IMU)
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/common/foxglove_schemas.h.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/foxglove_schemas.h"
+  @ONLY)
+
 add_executable(valley_drive
   main.cpp
   sensor/camera_device.cpp
@@ -41,14 +85,22 @@ add_executable(valley_drive
 
 target_include_directories(valley_drive PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
-  ${CMAKE_CURRENT_SOURCE_DIR}/common)
+  ${CMAKE_CURRENT_SOURCE_DIR}/common
+  ${CMAKE_CURRENT_BINARY_DIR})
 
 target_link_libraries(valley_drive PRIVATE
   valley::data
   valley::exec
   valley::ipc
   valley::serve
+  nlohmann_json::nlohmann_json
   Threads::Threads)
+
+if (VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES)
+  target_link_libraries(valley_drive PRIVATE foxglove::foxglove_messages_ros2)
+  target_compile_definitions(valley_drive
+    PRIVATE VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES=1)
+endif()
 
 if (MSVC)
   target_compile_options(valley_drive PRIVATE /W4 /utf-8)

@@ -7,6 +7,9 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$script_dir/../.." && pwd)"
+if [[ "$(basename "$root")" == "_runtime" ]]; then
+    root="$(cd "$root/.." && pwd)"
+fi
 arch_name="$(uname -m)"
 
 is_valley_sdk() {
@@ -63,6 +66,8 @@ fi
 exe="${3:-${VALLEY_DRIVE_EXE:-}}"
 if [[ -z "$exe" ]]; then
     for candidate in \
+        "$script_dir/valley_drive" \
+        "$root"/_runtime/*/valley_drive/valley_drive \
         "$bin_dir/valley_drive" \
         "$root/build/valley_drive_linux/valley_drive" \
         "$root/build/valley_drive/valley_drive" \

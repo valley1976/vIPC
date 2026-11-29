@@ -1,0 +1,19 @@
+// Copyright (c) 2026 shangu.
+// Developed with DSH (DeepSeek Harness).
+
+#pragma once
+
+// 由 CMake 从 common/message/foxglove/jsonschema/ 嵌入。
+// 使用 Foxglove 的 JSON schema，MCAP 里登记为 jsonschema + json。
+
+#include <string_view>
+
+namespace foxglove_schemas {
+
+inline constexpr std::string_view raw_image = R"FOX_RAW(@VALLEY_FOXGLOVE_RAW_IMAGE@)FOX_RAW";
+
+inline constexpr std::string_view laser_scan = R"FOX_LASER(@VALLEY_FOXGLOVE_LASER_SCAN@)FOX_LASER";
+
+inline constexpr std::string_view imu = R"FOX_IMU(@VALLEY_FOXGLOVE_IMU@)FOX_IMU";
+
+}  // namespace foxglove_schemas

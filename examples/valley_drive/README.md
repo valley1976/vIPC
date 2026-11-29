@@ -31,25 +31,73 @@ Linux：
 ./examples/valley_drive/build.sh
 ```
 
-`data` 的 CMake package 会查找 `nlohmann_json`；系统已安装时不需要额外配置。
-`mcap` / `asio` 由示例目录下的本地 shim 满足：SDK 的 `storage_mcap` / `serve`
-是自包含动态库，公开头不暴露 mcap / asio 类型。只有找不到 `nlohmann_json` 时，
-才需要设置：
+示例默认通过 `add_subdirectory` 依赖仓库同级的 `foxglove-messages` 工程，
+使用它的 ROS 2 消息编码路径：
+
+```text
+../foxglove-messages
+```
+
+如果工程不在默认位置，设置：
+
+```text
+FOXGLOVE_MESSAGES_DIR              foxglove-messages 工程路径（CMake 变量/环境变量）
+VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES  ON（默认）/ OFF（退化为本地 JSON 消息）
+```
+
+`nlohmann_json` 仍用于 `foxglove.Imu` 的 JSON 编码和 OFF 回退模式。
+`asio` / `mcap` / `protobuf` 由示例目录下的本地 shim 满足：只构建
+`foxglove_messages_ros2`，不构建 protobuf / mcap adapter。只有找不到
+`nlohmann_json` 时，才需要设置：
 
 ```text
 VALLEY_CMAKE_PREFIX_PATH   nlohmann_json 的 CMake config 目录，或 Conan generators
 VALLEY_CONAN_TOOLCHAIN     Conan toolchain
 ```
 
-默认输出：
+构建目录与运行目录：
 
 ```text
-build/valley_drive/Release/valley_drive.exe   # Windows VS generator
-build/valley_drive/valley_drive               # Linux / 单配置 generator
+build/valley_drive_win/Release/valley_drive.exe   # Windows VS generator
+build/valley_drive_linux/valley_drive             # Linux / 单配置 generator
+
+_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/
+  valley_drive.exe                            # Windows
+  valley_drive                                # Linux
+  run_demo.ps1
+  run_demo.sh
+  topology.json
 ```
 
 `build.ps1` / `build.sh` 会自动查找 `VALLEY_SDK`、`dist/`、`sdk/` 和
-`out/*_Release`；构建目录可用 `VALLEY_BUILD_DIR` 覆盖。
+`out/*_Release`；构建目录可用 `VALLEY_BUILD_DIR` 覆盖。默认 Windows 使用
+`build/valley_drive_win`，Linux 使用 `build/valley_drive_linux`；不要跨 OS
+复用同一个 `VALLEY_BUILD_DIR`（CMake cache 记录了生成时的绝对路径）。构建完成后可执行文件、
+`run_demo` 脚本和 `topology.json` 会复制到
+`_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/`，例如
+`_runtime/Windows_x86_64_Release/valley_drive/`；BuildType 默认 `Release`，
+可用 `VALLEY_RUNTIME_BUILD_TYPE` 覆盖。`run_demo` 会优先使用该目录。
+
+## 消息格式
+
+示例消息基于 [Foxglove schemas](common/message/foxglove/README.md)，默认由
+`foxglove-messages` 的 ROS 2 编码路径生成：
+
+| topic | schema | MCAP encoding |
+|---|---|---|
+| `/sensor/camera_*` | `foxglove_msgs/msg/RawImage` | `ros2msg` + `cdr` |
+| `/sensor/imu` | `foxglove.Imu` | `jsonschema` + `json` |
+| `/sensor/lidar` | `foxglove_msgs/msg/LaserScan` | `ros2msg` + `cdr` |
+
+- `camera` / `lidar` 使用 `foxglove::schemas::ros2::RawImage` /
+  `LaserScan`，在 [main.cpp](main.cpp) 中把仿真消息转换成生成类型并用
+  `encode()` 写入 channel。
+- `foxglove-messages` 官方消息集没有 `Imu`，因此 `/sensor/imu` 仍使用
+  [common/foxglove_messages.h](common/foxglove_messages.h) 的类型和
+  [common/foxglove_json.h](common/foxglove_json.h) 的 JSON 编码。
+- `OFF` 回退模式下 camera / lidar 也使用本地 JSON schema 和
+  `RawImage.data` base64。
+- 相机 topic 的 `data_size` 为 2MB，兼容 CDR 原始图像和 JSON 回退。
 
 ## 运行
 
@@ -62,10 +110,21 @@ VALLEY_SDK
 旧 out/*_Release
 ```
 
-并优先从 `build/valley_drive_win/Release`、`build/valley_drive` 等目录找
-`valley_drive.exe`。脚本不会修改 SDK 目录。
+并优先从 `_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/` 找
+`valley_drive.exe`，其次查找 `build/valley_drive_win/Release`、
+`build/valley_drive_linux` 等构建目录。脚本不会修改 SDK 目录。
 
 ### Windows
+
+可以直接运行 `_runtime` 中的副本：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File `
+  _runtime\Windows_x86_64_Release\valley_drive\run_demo.ps1 `
+  -Duration 30
+```
+
+也可以运行源码目录中的脚本：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File `
@@ -79,7 +138,7 @@ powershell -ExecutionPolicy Bypass -File `
 powershell -ExecutionPolicy Bypass -File `
   examples\valley_drive\run_demo.ps1 `
   -ReleaseDir dist\valley-1.0.0-windows-x86_64 `
-  -ExampleExe build\valley_drive\Release\valley_drive.exe `
+  -ExampleExe build\valley_drive_win\Release\valley_drive.exe `
   -Duration 30
 ```
 
@@ -90,6 +149,14 @@ powershell -ExecutionPolicy Bypass -File `
 ```
 
 ### Linux
+
+可以直接运行 `_runtime` 中的副本：
+
+```bash
+_runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
+```
+
+也可以运行源码目录中的脚本：
 
 ```bash
 examples/valley_drive/run_demo.sh
@@ -114,7 +181,7 @@ MONITOR=0 examples/valley_drive/run_demo.sh "" 30
 
 ```bash
 # 0. 示例可执行文件（由上面的构建步骤生成）
-DRIVE=./build/valley_drive/valley_drive
+DRIVE=./build/valley_drive_linux/valley_drive
 
 # 1. supervisor
 ./dist/valley-1.0.0-linux-x86_64/bin/supervisor \
@@ -227,7 +294,8 @@ POSIX 下如果需要改变默认的 `/tmp`，supervisor 和 `valley_drive` 都�
 /sensor/lidar
 ```
 
-通过 `exec::broker::Publisher::acquire_chunk()` 零拷贝发布。
+通过 `exec::broker::Publisher::acquire_chunk()` 写入 CDR（camera / lidar）
+或 JSON（imu）payload 后发布。
 
 ### subscriber
 
@@ -249,6 +317,10 @@ bundle sensor
   max_file_size = 50MB
   write_mode = ASYNC
 ```
+
+每个 topic 注册对应的 schema：camera / lidar 使用 `foxglove-messages` 生成的
+`ros2msg` schema（`cdr`），imu 使用本地 `jsonschema`（`json`）。因此 MCAP
+中的 channel 可以被 Foxglove 正确解析。
 
 `--trigger-after` 之后会在约 1 秒的窗口内随机创建 4 个 trigger：
 

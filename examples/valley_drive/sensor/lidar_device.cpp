@@ -70,24 +70,22 @@ bool LidarDevice::is_running() const
 
 void LidarDevice::generate_scan()
 {
-    LaserScan scan;
-    scan.timestamp = Timestamp::now();
-    std::snprintf(scan.frame_id, sizeof scan.frame_id, "%s",
-                  channel_name_.c_str());
+    foxglove::LaserScan scan;
+    scan.timestamp = foxglove::Timestamp::now();
+    scan.frame_id = channel_name_;
     scan.start_angle = start_angle_;
     scan.end_angle = end_angle_;
-    scan.range_count = num_points_;
+    scan.ranges.resize(num_points_);
+    scan.intensities.resize(num_points_);
 
-    std::vector<double> ranges(num_points_);
-    std::vector<double> intensities(num_points_);
     for (uint32_t i = 0; i < num_points_; ++i) {
         const double t = static_cast<double>(i) / num_points_;
-        ranges[i] = 10.0 + std::sin(t * 6.28 + time_phase_) * 2.0;
-        intensities[i] = 0.5 + std::cos(t * 6.28 + time_phase_) * 0.1;
+        scan.ranges[i] = 10.0 + std::sin(t * 6.28 + time_phase_) * 2.0;
+        scan.intensities[i] = 0.5 + std::cos(t * 6.28 + time_phase_) * 0.1;
     }
 
     if (callback_)
-        callback_(scan, ranges, intensities, sequence_);
+        callback_(scan, sequence_);
     ++sequence_;
     time_phase_ += 0.05f;
 }

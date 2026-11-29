@@ -10,7 +10,7 @@
 #include <vector>
 
 
-#include "common/sensor_types.h"
+#include "common/foxglove_messages.h"
 
 namespace sensor_sim {
 
@@ -18,7 +18,7 @@ namespace sensor_sim {
 
 class CameraDevice {
 public:
-    using DataCallback = std::function<void(const CameraImage&, const std::vector<uint8_t>&, uint32_t)>;
+    using DataCallback = std::function<void(const foxglove::RawImage&, uint32_t)>;
 
     CameraDevice(const std::string& name, const std::string& channel_name);
     ~CameraDevice();

@@ -1,0 +1,17 @@
+# Build outputs and local verification only.
+build/
+build-*/
+install-*/
+.consumer/
+.probe/
+generated/user/
+__pycache__/
+*.pyc
+CMakeUserPresets.json
+
+# Local MCAP outputs from examples/tests.
+*.mcap
+
+# IDE state.
+.vs/
+.vscode/

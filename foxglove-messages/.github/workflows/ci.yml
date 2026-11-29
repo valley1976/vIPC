@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Conan
+        run: python -m pip install "conan==2.26.1"
+      - name: Detect Conan profile
+        run: conan profile detect --force
+      - name: Build and test
+        run: python scripts/build.py --all
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build python3-pip
+      - name: Install Conan
+        run: python3 -m pip install "conan==2.26.1"
+      - name: Detect Conan profile
+        run: conan profile detect --force
+      - name: Build and test
+        run: python3 scripts/build.py --all

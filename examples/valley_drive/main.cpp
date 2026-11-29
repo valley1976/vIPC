@@ -7,10 +7,18 @@
 #include "exec/broker/broker.h"
 #include "serve/address.h"
 
-#include "common/sensor_types.h"
+#include "common/foxglove_json.h"
+#include "common/foxglove_messages.h"
 #include "sensor/camera_device.h"
 #include "sensor/imu_device.h"
 #include "sensor/lidar_device.h"
+
+#include "foxglove_schemas.h"
+
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+#include <foxglove/schemas/ros2/LaserScan.hpp>
+#include <foxglove/schemas/ros2/RawImage.hpp>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -19,17 +27,12 @@
 #include <cstring>
 #include <random>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
 namespace {
-
-using sensor_sim::CameraImage;
-using sensor_sim::ImuData;
-using sensor_sim::LaserScan;
-using sensor_sim::SensorMessageHeader;
-using sensor_sim::SensorType;
 
 constexpr std::size_t CAMERA_WIDTH = 640;
 constexpr std::size_t CAMERA_HEIGHT = 480;
@@ -120,38 +123,80 @@ Options parse_args(int argc, char** argv)
     return options;
 }
 
-SensorMessageHeader make_header(SensorType type, std::uint32_t sequence,
-                                const char* device, std::uint32_t payload_size)
+bool publish_json(exec::broker::Publisher& publisher,
+                  const nlohmann::json& message)
 {
-    SensorMessageHeader header;
-    header.type = type;
-    header.sequence = sequence;
-    header.payload_size = payload_size;
-    header.timestamp = sensor_sim::Timestamp::now();
-    std::snprintf(header.device_name, sizeof header.device_name, "%s", device);
-    return header;
-}
-
-bool publish_payload(exec::broker::Publisher& publisher, SensorType type,
-                     std::uint32_t sequence, const char* device,
-                     const void* body, std::size_t body_size)
-{
+    const std::string payload = message.dump();
     auto chunk = publisher.acquire_chunk();
-    if (!chunk)
-        return false;
-    const std::size_t total = sizeof(SensorMessageHeader) + body_size;
-    if (total > chunk->capacity())
+    if (!chunk || payload.size() > chunk->capacity())
         return false;
 
-    const auto header = make_header(
-        type, sequence, device, static_cast<std::uint32_t>(body_size));
-    auto* destination = static_cast<std::uint8_t*>(chunk->data());
-    std::memcpy(destination, &header, sizeof header);
-    std::memcpy(destination + sizeof header, body, body_size);
-    chunk->set_size(total);
+    std::memcpy(chunk->data(), payload.data(), payload.size());
+    chunk->set_size(payload.size());
     chunk->set_publish_time_ns(now_ns());
     return publisher.publish(std::move(*chunk));
 }
+
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+
+foxglove::schemas::ros2::RawImage to_ros2(const foxglove::RawImage& source)
+{
+    foxglove::schemas::ros2::RawImage message;
+    message.timestamp.sec = static_cast<std::int32_t>(source.timestamp.sec);
+    message.timestamp.nanosec = source.timestamp.nsec;
+    message.frame_id = source.frame_id;
+    message.width = source.width;
+    message.height = source.height;
+    message.encoding = source.encoding;
+    message.step = source.step;
+    message.data = source.data;
+    return message;
+}
+
+foxglove::schemas::ros2::LaserScan to_ros2(const foxglove::LaserScan& source)
+{
+    foxglove::schemas::ros2::LaserScan message;
+    message.timestamp.sec = static_cast<std::int32_t>(source.timestamp.sec);
+    message.timestamp.nanosec = source.timestamp.nsec;
+    message.frame_id = source.frame_id;
+    message.pose.position.x = source.pose.position.x;
+    message.pose.position.y = source.pose.position.y;
+    message.pose.position.z = source.pose.position.z;
+    message.pose.orientation.x = source.pose.orientation.x;
+    message.pose.orientation.y = source.pose.orientation.y;
+    message.pose.orientation.z = source.pose.orientation.z;
+    message.pose.orientation.w = source.pose.orientation.w;
+    message.start_angle = source.start_angle;
+    message.end_angle = source.end_angle;
+    message.ranges = source.ranges;
+    message.intensities = source.intensities;
+    return message;
+}
+
+template <typename Message>
+bool publish_encoded(exec::broker::Publisher& publisher, const Message& message)
+{
+    std::size_t required = 0;
+    (void)message.encode(nullptr, 0, &required);
+    if (required == 0)
+        return false;
+
+    auto chunk = publisher.acquire_chunk();
+    if (!chunk || required > chunk->capacity())
+        return false;
+
+    std::size_t written = 0;
+    if (!message.encode(static_cast<std::uint8_t*>(chunk->data()),
+                        chunk->capacity(), &written) ||
+        written > chunk->capacity()) {
+        return false;
+    }
+    chunk->set_size(written);
+    chunk->set_publish_time_ns(now_ns());
+    return publisher.publish(std::move(*chunk));
+}
+
+#endif
 
 void run_publisher(exec::broker::Broker& broker, const Options& options)
 {
@@ -167,31 +212,6 @@ void run_publisher(exec::broker::Broker& broker, const Options& options)
         return;
     }
 
-    std::atomic<std::uint32_t> camera_sequence{0};
-    std::atomic<std::uint32_t> imu_sequence{0};
-    std::atomic<std::uint32_t> lidar_sequence{0};
-
-    auto camera = [&](exec::broker::Publisher& publisher, const char* name) {
-        std::vector<std::uint8_t> pixels(
-            CAMERA_WIDTH * CAMERA_HEIGHT * 3, 0);
-        for (std::size_t i = 0; i < pixels.size(); ++i)
-            pixels[i] = static_cast<std::uint8_t>(i & 0xFF);
-        CameraImage image;
-        image.timestamp = sensor_sim::Timestamp::now();
-        std::snprintf(image.frame_id, sizeof image.frame_id, "%s", name);
-        image.width = static_cast<std::uint32_t>(CAMERA_WIDTH);
-        image.height = static_cast<std::uint32_t>(CAMERA_HEIGHT);
-        std::snprintf(image.encoding, sizeof image.encoding, "rgb8");
-        image.step = static_cast<std::uint32_t>(CAMERA_WIDTH * 3);
-
-        std::vector<std::uint8_t> body(sizeof image + pixels.size());
-        std::memcpy(body.data(), &image, sizeof image);
-        std::memcpy(body.data() + sizeof image, pixels.data(), pixels.size());
-        (void)publish_payload(publisher, SensorType::kCamera,
-                              camera_sequence.fetch_add(1),
-                              name, body.data(), body.size());
-    };
-
     sensor_sim::CameraDevice camera_front_device("camera front",
                                                  "/sensor/camera_front");
     sensor_sim::CameraDevice camera_near_device("camera near",
@@ -200,48 +220,59 @@ void run_publisher(exec::broker::Broker& broker, const Options& options)
                                                 "/sensor/camera_left");
     sensor_sim::CameraDevice camera_right_device("camera right",
                                                  "/sensor/camera_right");
+    for (auto* device : {&camera_front_device, &camera_near_device,
+                         &camera_left_device, &camera_right_device}) {
+        device->set_image_size(static_cast<std::uint32_t>(CAMERA_WIDTH),
+                               static_cast<std::uint32_t>(CAMERA_HEIGHT));
+        device->set_encoding("rgb8");
+    }
     camera_front_device.set_data_callback(
-        [&](const CameraImage&, const std::vector<std::uint8_t>&, std::uint32_t) {
-            camera(*camera_front, "camera_front");
+        [&](const foxglove::RawImage& image, std::uint32_t) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            (void)publish_encoded(*camera_front, to_ros2(image));
+#else
+            (void)publish_json(*camera_front, foxglove::to_json(image));
+#endif
         });
     camera_near_device.set_data_callback(
-        [&](const CameraImage&, const std::vector<std::uint8_t>&, std::uint32_t) {
-            camera(*camera_near, "camera_near");
+        [&](const foxglove::RawImage& image, std::uint32_t) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            (void)publish_encoded(*camera_near, to_ros2(image));
+#else
+            (void)publish_json(*camera_near, foxglove::to_json(image));
+#endif
         });
     camera_left_device.set_data_callback(
-        [&](const CameraImage&, const std::vector<std::uint8_t>&, std::uint32_t) {
-            camera(*camera_left, "camera_left");
+        [&](const foxglove::RawImage& image, std::uint32_t) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            (void)publish_encoded(*camera_left, to_ros2(image));
+#else
+            (void)publish_json(*camera_left, foxglove::to_json(image));
+#endif
         });
     camera_right_device.set_data_callback(
-        [&](const CameraImage&, const std::vector<std::uint8_t>&, std::uint32_t) {
-            camera(*camera_right, "camera_right");
+        [&](const foxglove::RawImage& image, std::uint32_t) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            (void)publish_encoded(*camera_right, to_ros2(image));
+#else
+            (void)publish_json(*camera_right, foxglove::to_json(image));
+#endif
         });
 
     sensor_sim::ImuDevice imu_device("imu", "/sensor/imu");
     imu_device.set_data_callback(
-        [&](const ImuData& data, std::uint32_t) {
-            (void)publish_payload(*imu, SensorType::kImu,
-                                  imu_sequence.fetch_add(1), "imu",
-                                  &data, sizeof data);
+        [&](const foxglove::Imu& data, std::uint32_t) {
+            (void)publish_json(*imu, foxglove::to_json(data));
         });
 
     sensor_sim::LidarDevice lidar_device("lidar", "/sensor/lidar");
     lidar_device.set_data_callback(
-        [&](const LaserScan& scan, const std::vector<double>& ranges,
-            const std::vector<double>& intensities, std::uint32_t) {
-            std::vector<double> values;
-            values.reserve(ranges.size() + intensities.size());
-            values.insert(values.end(), ranges.begin(), ranges.end());
-            values.insert(values.end(), intensities.begin(), intensities.end());
-
-            std::vector<std::uint8_t> body(
-                sizeof scan + values.size() * sizeof(double));
-            std::memcpy(body.data(), &scan, sizeof scan);
-            std::memcpy(body.data() + sizeof scan, values.data(),
-                        values.size() * sizeof(double));
-            (void)publish_payload(*lidar, SensorType::kLidar,
-                                  lidar_sequence.fetch_add(1), "lidar",
-                                  body.data(), body.size());
+        [&](const foxglove::LaserScan& scan, std::uint32_t) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            (void)publish_encoded(*lidar, to_ros2(scan));
+#else
+            (void)publish_json(*lidar, foxglove::to_json(scan));
+#endif
         });
 
     camera_front_device.start(10);
@@ -272,8 +303,7 @@ void run_subscriber(exec::broker::Broker& broker, const Options& options)
         }
         subscriber->set_handler(
             [&counts, i](const exec::broker::Message_view& message) {
-                if (message.size < sizeof(SensorMessageHeader))
-                    return;
+                (void)message;
                 counts[i].fetch_add(1, std::memory_order_relaxed);
             });
         subscriber->start();
@@ -291,6 +321,47 @@ void run_subscriber(exec::broker::Broker& broker, const Options& options)
 
 void run_recorder(exec::broker::Broker& broker, const Options& options)
 {
+    struct Topic_schema
+    {
+        std::string name;
+        std::string encoding;
+        std::string data;
+        std::string message_encoding;
+    };
+
+    const auto schema_for = [](const std::string& topic) -> Topic_schema {
+        if (topic.rfind("/sensor/camera_", 0) == 0) {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            const auto schema = foxglove::schemas::ros2::RawImage::schema();
+            return {std::string{schema.name}, std::string{schema.encoding},
+                    std::string{reinterpret_cast<const char*>(schema.data),
+                                schema.data_len},
+                    std::string{
+                        foxglove::schemas::ros2::RawImage::message_encoding()}};
+#else
+            return {"foxglove.RawImage", "jsonschema",
+                    std::string{foxglove_schemas::raw_image}, "json"};
+#endif
+        }
+        if (topic == "/sensor/imu")
+            return {"foxglove.Imu", "jsonschema",
+                    std::string{foxglove_schemas::imu}, "json"};
+        if (topic == "/sensor/lidar") {
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+            const auto schema = foxglove::schemas::ros2::LaserScan::schema();
+            return {std::string{schema.name}, std::string{schema.encoding},
+                    std::string{reinterpret_cast<const char*>(schema.data),
+                                schema.data_len},
+                    std::string{
+                        foxglove::schemas::ros2::LaserScan::message_encoding()}};
+#else
+            return {"foxglove.LaserScan", "jsonschema",
+                    std::string{foxglove_schemas::laser_scan}, "json"};
+#endif
+        }
+        return {};
+    };
+
     data::Recorder_config config;
     config.name = "valley-drive";
 
@@ -344,6 +415,11 @@ void run_recorder(exec::broker::Broker& broker, const Options& options)
         data::Subscriber_topic subscriber_topic;
         subscriber_topic.name = topic;
         subscriber_topic.subscriber = std::move(subscriber);
+        const auto schema = schema_for(topic);
+        subscriber_topic.schema_name = schema.name;
+        subscriber_topic.schema_encoding = schema.encoding;
+        subscriber_topic.schema_data = schema.data;
+        subscriber_topic.message_encoding = schema.message_encoding;
         if (!recorder.add_topic(std::move(subscriber_topic))) {
             std::fprintf(stderr, "recorder add_topic failed: %s\n",
                          topic.c_str());

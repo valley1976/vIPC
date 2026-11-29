@@ -1,0 +1,10 @@
+// Simple user-extension example; the build driver generates the native object
+// API wrapper under generated/user/flatbuffer.
+namespace demo_msgs;
+
+table Demo {
+  name:string;
+  value:uint;
+}
+
+root_type Demo;

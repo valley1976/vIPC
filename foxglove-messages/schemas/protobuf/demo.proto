@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+// Simple user-extension example; the build driver generates a wrapper under
+// generated/user/protobuf and compiles it into foxglove_messages_protobuf.
+package demo_msgs;
+
+message Demo {
+  string name = 1;
+  uint32 value = 2;
+}

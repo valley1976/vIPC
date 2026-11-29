@@ -66,23 +66,20 @@ bool CameraDevice::is_running() const
 
 void CameraDevice::generate_frame()
 {
-    CameraImage image;
-    image.timestamp = Timestamp::now();
-    std::snprintf(image.frame_id, sizeof image.frame_id, "%s",
-                  channel_name_.c_str());
+    foxglove::RawImage image;
+    image.timestamp = foxglove::Timestamp::now();
+    image.frame_id = channel_name_;
     image.width = width_;
     image.height = height_;
-    std::snprintf(image.encoding, sizeof image.encoding, "%s",
-                  encoding_.c_str());
+    image.encoding = encoding_;
     image.step = width_ * (encoding_ == "rgb8" ? 3 : 1);
 
-    std::vector<uint8_t> pixels(
-        static_cast<std::size_t>(image.step) * image.height);
-    for (std::size_t i = 0; i < pixels.size(); ++i)
-        pixels[i] = static_cast<uint8_t>((sequence_ + i) & 0xFF);
+    image.data.resize(static_cast<std::size_t>(image.step) * image.height);
+    for (std::size_t i = 0; i < image.data.size(); ++i)
+        image.data[i] = static_cast<std::uint8_t>((sequence_ + i) & 0xFF);
 
     if (callback_)
-        callback_(image, pixels, sequence_);
+        callback_(image, sequence_);
     ++sequence_;
 }
 

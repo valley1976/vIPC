@@ -10,14 +10,14 @@
 #include <vector>
 
 
-#include "common/sensor_types.h"
+#include "common/foxglove_messages.h"
 
 namespace sensor_sim {
 
 
 class LidarDevice {
 public:
-    using DataCallback = std::function<void(const LaserScan&, const std::vector<double>&, const std::vector<double>&, uint32_t)>;
+    using DataCallback = std::function<void(const foxglove::LaserScan&, uint32_t)>;
 
     LidarDevice(const std::string& name, const std::string& channel_name);
     ~LidarDevice();
