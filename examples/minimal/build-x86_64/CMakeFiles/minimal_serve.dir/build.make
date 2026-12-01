@@ -92,7 +92,7 @@ minimal_serve_EXTERNAL_OBJECTS =
 
 minimal_serve: CMakeFiles/minimal_serve.dir/minimal_serve.cpp.o
 minimal_serve: CMakeFiles/minimal_serve.dir/build.make
-minimal_serve: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/lib/libserve.so
+minimal_serve: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/lib/libserve.so
 minimal_serve: CMakeFiles/minimal_serve.dir/link.txt
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/d/projects/valley-sdk/examples/minimal/build-x86_64/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Linking CXX executable minimal_serve"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/minimal_serve.dir/link.txt --verbose=$(VERBOSE)

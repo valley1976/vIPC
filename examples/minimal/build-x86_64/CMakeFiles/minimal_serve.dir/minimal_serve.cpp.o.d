@@ -1,9 +1,9 @@
 CMakeFiles/minimal_serve.dir/minimal_serve.cpp.o: \
  /mnt/d/projects/valley-sdk/examples/minimal/minimal_serve.cpp \
  /usr/include/stdc-predef.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/serve.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/address.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/export.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/serve.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/address.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/export.h \
  /usr/include/c++/9/cstdint \
  /usr/include/x86_64-linux-gnu/c++/9/bits/c++config.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/os_defines.h \
@@ -134,7 +134,7 @@ CMakeFiles/minimal_serve.dir/minimal_serve.cpp.o: \
  /usr/include/x86_64-linux-gnu/bits/types/error_t.h \
  /usr/include/c++/9/bits/basic_string.tcc \
  /usr/include/c++/9/bits/enable_special_members.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/client.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/client.h \
  /usr/include/c++/9/chrono /usr/include/c++/9/ratio \
  /usr/include/c++/9/ctime /usr/include/c++/9/bits/parse_numbers.h \
  /usr/include/c++/9/cstddef /usr/include/c++/9/functional \
@@ -169,11 +169,11 @@ CMakeFiles/minimal_serve.dir/minimal_serve.cpp.o: \
  /usr/include/c++/9/pstl/glue_memory_defs.h \
  /usr/include/c++/9/pstl/execution_defs.h /usr/include/c++/9/system_error \
  /usr/include/x86_64-linux-gnu/c++/9/bits/error_constants.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/event_loop.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/event_loop.h \
  /usr/include/c++/9/atomic /usr/include/c++/9/thread \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/session_base.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/message.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/types.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/status.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/server.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/serve/steady_timer.h
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/session_base.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/message.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/types.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/status.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/server.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/serve/steady_timer.h

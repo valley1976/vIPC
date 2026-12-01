@@ -4,7 +4,7 @@
 # compile CXX with /usr/bin/c++
 CXX_DEFINES = 
 
-CXX_INCLUDES = -isystem /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include
+CXX_INCLUDES = -isystem /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include
 
 CXX_FLAGS = -O3 -DNDEBUG -std=c++17 -Wall -Wextra
 

@@ -103,7 +103,7 @@ Linux：
 ./examples/valley_drive/build.sh
 ```
 
-默认还需要仓库同级的 `foxglove-messages` 工程；不在默认路径时设置
+默认还需要仓库根目录的 `foxglove-messages` 工程；不在默认路径时设置
 `FOXGLOVE_MESSAGES_DIR`，或用 `VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=OFF` 回退到
 本地 JSON 消息。`nlohmann_json` 仍是必需项；`mcap` / `asio` / `protobuf`
 由示例的本地 shim 处理。如果找不到 `nlohmann_json`，再设置

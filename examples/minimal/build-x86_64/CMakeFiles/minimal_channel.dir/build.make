@@ -92,7 +92,7 @@ minimal_channel_EXTERNAL_OBJECTS =
 
 minimal_channel: CMakeFiles/minimal_channel.dir/minimal_channel.cpp.o
 minimal_channel: CMakeFiles/minimal_channel.dir/build.make
-minimal_channel: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/lib/libipc.so
+minimal_channel: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/lib/libipc.so
 minimal_channel: CMakeFiles/minimal_channel.dir/link.txt
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/d/projects/valley-sdk/examples/minimal/build-x86_64/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Linking CXX executable minimal_channel"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/minimal_channel.dir/link.txt --verbose=$(VERBOSE)

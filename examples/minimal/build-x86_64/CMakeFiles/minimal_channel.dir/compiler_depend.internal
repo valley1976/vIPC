@@ -3,8 +3,8 @@
 
 CMakeFiles/minimal_channel.dir/minimal_channel.cpp.o
  /mnt/d/projects/valley-sdk/examples/minimal/minimal_channel.cpp
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc3-linux-x86_64/include/ipc/channel.h
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc3-linux-x86_64/include/ipc/export.h
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/channel.h
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/export.h
  /usr/include/alloca.h
  /usr/include/asm-generic/errno-base.h
  /usr/include/asm-generic/errno.h

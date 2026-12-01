@@ -1,0 +1,2 @@
+supervisor: 6 channels + 1 shared + 1 notifications in one shm, 289591296 bytes (vIPC-chan-valley-drive)
+supervisor endpoint: ipc:///tmp/vIPC-CHN-valley-drive.sock

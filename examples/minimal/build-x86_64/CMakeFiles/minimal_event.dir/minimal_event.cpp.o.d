@@ -1,8 +1,8 @@
 CMakeFiles/minimal_event.dir/minimal_event.cpp.o: \
  /mnt/d/projects/valley-sdk/examples/minimal/minimal_event.cpp \
  /usr/include/stdc-predef.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/event.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/export.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/event.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/export.h \
  /usr/include/c++/9/memory /usr/include/c++/9/bits/stl_algobase.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/c++config.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/os_defines.h \
@@ -148,7 +148,7 @@ CMakeFiles/minimal_event.dir/minimal_event.cpp.o: \
  /usr/include/c++/9/backward/auto_ptr.h \
  /usr/include/c++/9/pstl/glue_memory_defs.h \
  /usr/include/c++/9/pstl/execution_defs.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/notification.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/notification.h \
  /usr/include/c++/9/chrono /usr/include/c++/9/ratio \
  /usr/include/c++/9/ctime /usr/include/c++/9/bits/parse_numbers.h \
  /usr/include/c++/9/cstddef /usr/include/c++/9/vector \

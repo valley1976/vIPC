@@ -92,7 +92,7 @@ minimal_event_EXTERNAL_OBJECTS =
 
 minimal_event: CMakeFiles/minimal_event.dir/minimal_event.cpp.o
 minimal_event: CMakeFiles/minimal_event.dir/build.make
-minimal_event: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/lib/libipc.so
+minimal_event: /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/lib/libipc.so
 minimal_event: CMakeFiles/minimal_event.dir/link.txt
 	@$(CMAKE_COMMAND) -E cmake_echo_color "--switch=$(COLOR)" --green --bold --progress-dir=/mnt/d/projects/valley-sdk/examples/minimal/build-x86_64/CMakeFiles --progress-num=$(CMAKE_PROGRESS_2) "Linking CXX executable minimal_event"
 	$(CMAKE_COMMAND) -E cmake_link_script CMakeFiles/minimal_event.dir/link.txt --verbose=$(VERBOSE)

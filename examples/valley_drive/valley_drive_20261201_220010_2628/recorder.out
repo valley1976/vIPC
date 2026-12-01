@@ -1,0 +1,12 @@
+Date=2026-12-01 22:00:11.228 PID=2648 TID=17942307171901653965 FILE=/mnt/d/projects/DSH_valley/valley/exec/src/broker.cpp Function=start Line=660 Level=[32mINFO[0m TAG=Broker supervisor endpoint ipc:///tmp/vIPC-CHN-valley-drive.sock
+recorder trigger seed=551869372 count=4
+trigger 1/4 at +5025ms before=2s after=3s topics=2
+trigger 2/4 at +5062ms before=3s after=2s topics=6
+trigger 3/4 at +5377ms before=2s after=3s topics=3
+trigger 4/4 at +5647ms before=3s after=2s topics=2
+trigger done: drive-trigger-2 status=COMPLETE topics=6 manifest=trigger_drive-trigger-2_valley-drive_20261201_140016_1_manifest.json files=5
+trigger done: drive-trigger-4 status=COMPLETE topics=2 manifest=trigger_drive-trigger-4_valley-drive_20261201_140016_3_manifest.json files=5
+trigger done: drive-trigger-1 status=COMPLETE topics=2 manifest=trigger_drive-trigger-1_valley-drive_20261201_140016_0_manifest.json files=5
+trigger done: drive-trigger-3 status=COMPLETE topics=3 manifest=trigger_drive-trigger-3_valley-drive_20261201_140016_2_manifest.json files=5
+recorder valley-drive/valley-drive_camera mode=async written=210 dropped=0 segments=4 pre_roll_truncated=0 late=0
+recorder valley-drive/valley-drive_sensor mode=async written=670 dropped=0 segments=1 pre_roll_truncated=0 late=0

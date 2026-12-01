@@ -31,11 +31,11 @@ Linux：
 ./examples/valley_drive/build.sh
 ```
 
-示例默认通过 `add_subdirectory` 依赖仓库同级的 `foxglove-messages` 工程，
+示例默认通过 `add_subdirectory` 依赖仓库根目录的 `foxglove-messages` 工程，
 使用它的 ROS 2 消息编码路径：
 
 ```text
-../foxglove-messages
+../../foxglove-messages
 ```
 
 如果工程不在默认位置，设置：

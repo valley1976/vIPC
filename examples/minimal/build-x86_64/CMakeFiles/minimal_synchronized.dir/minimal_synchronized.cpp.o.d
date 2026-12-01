@@ -1,9 +1,9 @@
 CMakeFiles/minimal_synchronized.dir/minimal_synchronized.cpp.o: \
  /mnt/d/projects/valley-sdk/examples/minimal/minimal_synchronized.cpp \
  /usr/include/stdc-predef.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/synchronized.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/robust_mutex.h \
- /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc5-linux-x86_64/include/ipc/export.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/synchronized.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/robust_mutex.h \
+ /mnt/d/projects/valley-sdk/dist/valley-1.0.0-rc10-linux-x86_64/include/ipc/export.h \
  /usr/include/c++/9/cstddef \
  /usr/include/x86_64-linux-gnu/c++/9/bits/c++config.h \
  /usr/include/x86_64-linux-gnu/c++/9/bits/os_defines.h \
