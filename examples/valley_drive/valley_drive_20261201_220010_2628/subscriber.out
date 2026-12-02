@@ -1,7 +1,0 @@
-Date=2026-12-01 22:00:11.228 PID=2647 TID=14416352884022123288 FILE=/mnt/d/projects/DSH_valley/valley/exec/src/broker.cpp Function=start Line=660 Level=[32mINFO[0m TAG=Broker supervisor endpoint ipc:///tmp/vIPC-CHN-valley-drive.sock
-subscriber /sensor/camera_front received=273
-subscriber /sensor/camera_near received=273
-subscriber /sensor/camera_left received=273
-subscriber /sensor/camera_right received=273
-subscriber /sensor/imu received=2934
-subscriber /sensor/lidar received=300
