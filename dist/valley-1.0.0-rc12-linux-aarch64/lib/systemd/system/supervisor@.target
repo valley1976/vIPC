@@ -1,7 +1,0 @@
-[Unit]
-Description=Valley Supervisor HA Group (%i)
-Wants=supervisor-slot@%i-a.service supervisor-slot@%i-b.service
-After=supervisor-slot@%i-a.service supervisor-slot@%i-b.service
-
-[Install]
-WantedBy=multi-user.target
