@@ -15,6 +15,8 @@ _runtime/
       run_demo.ps1
       run_demo.sh
       topology.json
+      scenario.json
+      verify_mcap.py
   Linux_x86_64_Release/
     minimal/
     valley_drive/

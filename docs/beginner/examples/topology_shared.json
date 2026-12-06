@@ -1,0 +1,17 @@
+// Copyright (c) 2026 shangu.
+// Developed with DSH (DeepSeek Harness).
+{
+  "application": "shared-demo",
+  "channel": [
+    {
+      "group": "/demo",
+      "topic": [
+        {"name": "/demo/imu", "subscriber": ["shared-client"]}
+      ]
+    }
+  ],
+  "shared": [
+    {"name": "param", "size": "1KB"},
+    {"name": "pose", "size": "1KB"}
+  ]
+}

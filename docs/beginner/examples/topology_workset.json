@@ -1,0 +1,16 @@
+// Copyright (c) 2026 shangu.
+// Developed with DSH (DeepSeek Harness).
+{
+  "application": "workset-demo",
+  "channel": [
+    {
+      "group": "/demo",
+      "topic": [
+        {"name": "/demo/imu", "ring_size": 64, "data_size": 256}
+      ]
+    }
+  ],
+  "workset": [
+    {"name": "control", "tasks": ["plan", "act"]}
+  ]
+}
