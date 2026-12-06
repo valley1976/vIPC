@@ -1,370 +1,194 @@
-# Valley Drive
+# valley_drive：谷道通勤
 
-多进程自动驾驶数据流示例：
-
-```text
-supervisor   创建 Channel 共享内存并管理 attach
-publisher    生成 6 路传感器数据
-subscriber   realtime 订阅并统计
-recorder     通过 data::Recorder 录制 MCAP
-monitor      读取 supervisor metrics / channel 状态
-```
-
-## 构建
-
-先把对应平台的 SDK 解压/放到仓库的 `dist/` 下，例如：
+`valley_drive` 是一个多进程车载数据采集仿真示例：
 
 ```text
-dist/valley-1.0.0-windows-x86_64/
-dist/valley-1.0.0-linux-x86_64/
+supervisor
+publisher   —— 场景车辆模型 + 6 类传感器
+subscriber  —— 频率 / 端到端延迟 / 跨传感器时钟 skew
+recorder    —— 按驾驶事件触发 3 个 MCAP bundle
+monitor     —— supervisor 状态快照
 ```
 
-Windows：
+场景约 30s：自检 → 城市巡航 → 红灯停起步 → 隧道 → 前车切入 AEB →
+湿滑弯道 → 靠边停车。
 
-```powershell
-.\examples\valley_drive\build.ps1
-```
+## 构建（WSL）
 
-Linux：
+本示例的 Linux 构建必须在 WSL 中执行：
 
 ```bash
 ./examples/valley_drive/build.sh
 ```
 
-示例默认通过 `add_subdirectory` 依赖仓库根目录的 `foxglove-messages` 工程，
-使用它的 ROS 2 消息编码路径：
+脚本自动从 `dist/valley-*-linux-<arch>`、`sdk/`、`out/*_Release` 查找 SDK。
+默认构建目录为 `build/valley_drive_linux`，可用 `VALLEY_BUILD_DIR` 覆盖。
+
+依赖：
+
+- Valley SDK：`valley::data` / `exec` / `ipc` / `serve`
+- `nlohmann_json`
+- 仓库根目录的 `foxglove-messages`
+  - 只启用 ROS 2 编码路径
+  - `VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES` 控制双路径
+  - `FOXGLOVE_MESSAGES_DIR` 可覆盖路径
+  - `VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=OFF` 回退到本地 JSON
+
+构建完成后复制到：
 
 ```text
-../../foxglove-messages
-```
-
-如果工程不在默认位置，设置：
-
-```text
-FOXGLOVE_MESSAGES_DIR              foxglove-messages 工程路径（CMake 变量/环境变量）
-VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES  ON（默认）/ OFF（退化为本地 JSON 消息）
-```
-
-`nlohmann_json` 仍用于 `foxglove.Imu` 的 JSON 编码和 OFF 回退模式。
-`asio` / `mcap` / `protobuf` 由示例目录下的本地 shim 满足：只构建
-`foxglove_messages_ros2`，不构建 protobuf / mcap adapter。只有找不到
-`nlohmann_json` 时，才需要设置：
-
-```text
-VALLEY_CMAKE_PREFIX_PATH   nlohmann_json 的 CMake config 目录，或 Conan generators
-VALLEY_CONAN_TOOLCHAIN     Conan toolchain
-```
-
-构建目录与运行目录：
-
-```text
-build/valley_drive_win/Release/valley_drive.exe   # Windows VS generator
-build/valley_drive_linux/valley_drive             # Linux / 单配置 generator
-
-_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/
-  valley_drive.exe                            # Windows
-  valley_drive                                # Linux
-  run_demo.ps1
+_runtime/Linux_x86_64_Release/valley_drive/
+  valley_drive
   run_demo.sh
   topology.json
+  scenario.json
 ```
-
-`build.ps1` / `build.sh` 会自动查找 `VALLEY_SDK`、`dist/`、`sdk/` 和
-`out/*_Release`；构建目录可用 `VALLEY_BUILD_DIR` 覆盖。默认 Windows 使用
-`build/valley_drive_win`，Linux 使用 `build/valley_drive_linux`；不要跨 OS
-复用同一个 `VALLEY_BUILD_DIR`（CMake cache 记录了生成时的绝对路径）。构建完成后可执行文件、
-`run_demo` 脚本和 `topology.json` 会复制到
-`_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/`，例如
-`_runtime/Windows_x86_64_Release/valley_drive/`；BuildType 默认 `Release`，
-可用 `VALLEY_RUNTIME_BUILD_TYPE` 覆盖。`run_demo` 会优先使用该目录。
-
-## 消息格式
-
-示例消息基于 [Foxglove schemas](common/message/foxglove/README.md)，默认由
-`foxglove-messages` 的 ROS 2 编码路径生成：
-
-| topic | schema | MCAP encoding |
-|---|---|---|
-| `/sensor/camera_*` | `foxglove_msgs/msg/RawImage` | `ros2msg` + `cdr` |
-| `/sensor/imu` | `foxglove.Imu` | `jsonschema` + `json` |
-| `/sensor/lidar` | `foxglove_msgs/msg/LaserScan` | `ros2msg` + `cdr` |
-
-- `camera` / `lidar` 使用 `foxglove::schemas::ros2::RawImage` /
-  `LaserScan`，在 [main.cpp](main.cpp) 中把仿真消息转换成生成类型并用
-  `encode()` 写入 channel。
-- `foxglove-messages` 官方消息集没有 `Imu`，因此 `/sensor/imu` 仍使用
-  [common/foxglove_messages.h](common/foxglove_messages.h) 的类型和
-  [common/foxglove_json.h](common/foxglove_json.h) 的 JSON 编码。
-- `OFF` 回退模式下 camera / lidar 也使用本地 JSON schema 和
-  `RawImage.data` base64。
-- 相机 topic 的 `data_size` 为 2MB，兼容 CDR 原始图像和 JSON 回退。
 
 ## 运行
-
-运行脚本会自动查找：
-
-```text
-VALLEY_SDK
-仓库 dist/valley-*-<platform>
-仓库根 package 布局（bin/supervisor.exe）
-旧 out/*_Release
-```
-
-并优先从 `_runtime/<OS>_<ARCH>_<BuildType>/valley_drive/` 找
-`valley_drive.exe`，其次查找 `build/valley_drive_win/Release`、
-`build/valley_drive_linux` 等构建目录。脚本不会修改 SDK 目录。
-
-### Windows
-
-可以直接运行 `_runtime` 中的副本：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File `
-  _runtime\Windows_x86_64_Release\valley_drive\run_demo.ps1 `
-  -Duration 30
-```
-
-也可以运行源码目录中的脚本：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File `
-  examples\valley_drive\run_demo.ps1 `
-  -Duration 30
-```
-
-显式指定 SDK 和示例可执行文件：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File `
-  examples\valley_drive\run_demo.ps1 `
-  -ReleaseDir dist\valley-1.0.0-windows-x86_64 `
-  -ExampleExe build\valley_drive_win\Release\valley_drive.exe `
-  -Duration 30
-```
-
-默认启动 monitor 窗口；CI 使用：
-
-```powershell
--Headless
-```
-
-### Linux
-
-可以直接运行 `_runtime` 中的副本：
 
 ```bash
 _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 ```
 
-也可以运行源码目录中的脚本：
+第一个参数是 SDK 目录（留空自动查找），第二个参数是运行秒数。运行脚本会：
 
-```bash
-examples/valley_drive/run_demo.sh
-```
+1. 清理残留的 `/dev/shm/vIPC-chan-<app>`、`sem.vIPC-notify-FAULT`、
+   `valley-metrics-<app>`、`/tmp/dsh-channel-1000/<app>/active.json`；
+2. 启动 supervisor；
+3. 启动 subscriber、recorder、publisher；
+4. 等待进程结束并执行 monitor `--once`；
+5. 把 topology、scenario、日志和 MCAP 写入
+   `valley_drive_<时间戳>_<pid>/`。
 
-第一个参数是运行目录，第二个是时长；使用默认的 `dist/` SDK 时第一个参数留空：
+publisher 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` 触发窗口
+依赖 topology 的 ring 容量。
 
-```bash
-examples/valley_drive/run_demo.sh "" 30
-examples/valley_drive/run_demo.sh dist/valley-1.0.0-linux-x86_64 30
-```
+## Scenario
 
-Linux 在交互式终端中默认启动 monitor；无 TTY 或 CI 默认只输出一次快照。
-强制行为：
+[scenario.json](scenario.json) 是唯一场景定义；CMake 构建时把它逐字嵌入
+生成的 `scenario_builtin.h`，文件缺失或解析失败时使用内置副本。
+`segments` 为空视为解析失败。
 
-```bash
-MONITOR=1 examples/valley_drive/run_demo.sh "" 30
-MONITOR=0 examples/valley_drive/run_demo.sh "" 30
-```
-
-## 手工启动
-
-```bash
-# 0. 示例可执行文件（由上面的构建步骤生成）
-DRIVE=./build/valley_drive_linux/valley_drive
-
-# 1. supervisor
-./dist/valley-1.0.0-linux-x86_64/bin/supervisor \
-  --config examples/valley_drive/topology.json
-
-# 2. subscriber
-$DRIVE subscriber \
-  --application valley-drive \
-  --duration 30
-
-# 3. recorder
-$DRIVE recorder \
-  --application valley-drive \
-  --duration 30 --trigger-after 5 --storage out/valley_drive
-
-# 4. publisher
-$DRIVE publisher \
-  --application valley-drive \
-  --duration 30
-
-# 5. monitor
-./dist/valley-1.0.0-linux-x86_64/bin/monitor \
-  --application valley-drive
-```
-
-`valley_drive` 不再手写 `--address`；publisher / subscriber / recorder 都只传
-`--application`，由 application 生成与 supervisor 相同的 endpoint。运行脚本会
-从 `topology.json` 读取 `application`，因此改拓扑后无需再改地址。
-
-对应 endpoint 为（由 application 生成）：
-
-Windows：
-
-```text
-ipc://vIPC-CHN-valley-drive
-```
-
-Linux：
-
-```text
-ipc:///tmp/vIPC-CHN-valley-drive.sock
-```
-
-## 配置
-
-`topology.json`：
+关键结构：
 
 ```json
 {
-  "application": "valley-drive",
-  "channel": [{
-    "group": "/sensor",
-    "subscriber": ["realtime", "recorder"],
-    "topic": [
-      {"name": "/sensor/camera_front", "subscriber": ["realtime", "recorder"]},
-      {"name": "/sensor/imu", "subscriber": ["realtime", "recorder"]},
-      {"name": "/sensor/lidar", "subscriber": ["realtime", "recorder"]}
-    ]
-  }],
-  "shared": [
-    {"name": "param", "size": "512B"}
-  ]
+  "segments": [
+    {"t0": 0.0, "t1": 2.0, "v0": 0.0, "v1": 12.0,
+     "steer": 0.0, "lux": [500.0, 12000.0],
+     "bump": 0.01, "gnss": true}
+  ],
+  "events": [
+    {"name": "camera_occluded", "t": 18.0, "severity": 3, "duration": 0.6},
+    {"name": "aeb_triggered", "t": 23.2, "severity": 4, "duration": 0.1},
+    {"name": "slippery_road", "t": 26.5, "severity": 3, "duration": 0.5},
+    {"name": "driver_takeover", "t": 29.0, "severity": 4, "duration": 0.1}
+  ],
+  "lead_vehicle": {
+    "distance0": 30.0, "cut_in_t": 22.8, "cut_in_distance": 18.0,
+    "brake_t": 23.0, "brake_decel": 6.0
+  },
+  "origin": {"latitude": 31.2304, "longitude": 121.4737, "altitude": 4.0}
 }
 ```
 
-Supervisor 和 `valley_drive` 的 endpoint 完全由：
+- 速度按 segment 线性插值，光照用 smoothstep，事件在 200Hz 车辆线程中
+  到时刻触发一次；
+- 自行车模型：`yaw_rate = v*tan(steer)/L`，`L=2.7m`；
+- 前车在 `cut_in_t` 切到 `ego+18m`，在 `brake_t` 以 `6m/s²` 独立减速；
+- 相机前置遮挡只在 `camera_occluded` 窗口；
+- 隧道段 `gnss=false`，GNSS 输出 `NO_FIX`。
+
+## Topics
+
+`topology.json` 使用 `application=valley-drive`：
+
+| topic | schema | 频率 | ring × data_size |
+|---|---|---|---|
+| `/sensor/camera_{front,near,left,right}` | `foxglove_msgs/RawImage` | 10Hz | 256 × 2MB |
+| `/sensor/imu` | `foxglove.Imu` | 200Hz | 4096 × 4KB |
+| `/sensor/lidar` | `foxglove_msgs/LaserScan` | 10Hz | 256 × 64KB |
+| `/sensor/gnss` | `foxglove.LocationFix` | 5Hz | 128 × 4KB |
+| `/vehicle/ego_state` | `foxglove.Odometry` | 100Hz | 2048 × 4KB |
+| `/vehicle/chassis` | `foxglove.JointState` | 50Hz | 1024 × 1KB |
+| `/event/driving_event` | `foxglove.Log` | 事件驱动 | 32 × 4KB |
+
+相机和 LiDAR 使用 `ros2msg` + `cdr`，其余为 `jsonschema` + `json`。
+notification `FAULT` 声明四个事件名。
+
+## Sensor model
+
+- **车辆状态**：200Hz 单车模型线程维护 `Ego_state`，所有传感器从同一个
+  `snapshot()` 拷贝，保证物理一致；
+- **相机**：640×480 `mono8`，亮度随 lux、条纹密度随车速；前相机遮挡时全黑；
+  1% 随机丢帧；时间戳加 N(0, 1.5ms) 抖动；
+- **IMU**：200Hz，动力学角速度/加速度 + 零偏漂移 + 高斯噪声 + 路面 bump；
+  z 轴含 9.81；
+- **LiDAR**：360 点，道路边界按曲率圆弧近似，前车 AABB slab 求交；
+  <1m 或 >80m 无回波，湿滑段按 bump 提高丢点概率；
+- **GNSS**：FIX_3D 时由 origin + 里程换算，2cm 噪声；隧道段冻结坐标、
+  协方差放大、速度置零；
+- **Odometry / Chassis**：同一 Ego_state 的 100Hz / 50Hz 输出，底盘量放入
+  Odometry metadata，转向柱输出 JointState。
+
+## Recorder
+
+三个 bundle：
 
 ```text
-application = valley-drive
+camera  4 路相机
+lidar   /sensor/lidar
+vehicle imu + gnss + ego_state + chassis
 ```
 
-生成，不需要另外指定 `--address`。实现上使用
-`serve::Address::make_ipc_address(application, socket_dir)`，与 supervisor 的
-寻址规则一致。修改 application 时同时改 `topology.json`；`run_demo` 会自动
-读取它并传给 publisher / subscriber / recorder / monitor。
+全部 ASYNC，独立 `max_queue_bytes`。`/event/driving_event` 不进入 bundle；
+recorder 用独立 event watcher（pull subscriber + `skip_to_latest` +
+`publish_time_ns` 去重）把事件转换成 trigger：
 
-POSIX 下如果需要改变默认的 `/tmp`，supervisor 和 `valley_drive` 都要传相同的
-`--socket-dir`。
+| 事件 | before | after | topics |
+|---|---:|---:|---|
+| `camera_occluded` | 2s | 2s | 4 相机 |
+| `aeb_triggered` | 5s | 3s | 全量 9 |
+| `slippery_road` | 3s | 3s | 车辆 4 |
+| `driver_takeover` | 10s | 1s | 全量 9 |
 
-## 输出目录
+最短 after 为 1s；若运行结束前没有事件，会记录 fallback trigger。
+recorder 输出 `written/dropped/segments/pre_roll_truncated/late`。
 
-运行脚本把 topology 复制到本次运行目录，而不是 SDK 目录：
+## Subscriber
+
+每个 topic 独立 reader/handler 和统计；消息时间戳解析：
+
+- 相机/LiDAR：CDR 头部 `abs-4` 对齐基准，传感器时间戳在 payload 偏移 +4；
+- 其它：JSON `timestamp`。
+
+输出实测频率、端到端延迟 p50/p99，以及最新 2s 窗口的最近邻中位 skew：
 
 ```text
-<current-directory>/valley_drive_<timestamp>/
-  conf/topology.json
-  supervisor.out/err
-  subscriber.out/err
-  recorder.out/err
-  publisher.out/err
-  valley-drive_camera_*.mcap
-  valley-drive_sensor_*.mcap
-  valley-drive_camera_trigger_*_manifest.json
-  valley-drive_sensor_trigger_*_manifest.json
-  valley-drive_trigger_*_manifest.json
+skew cam-imu=... lidar-imu=... cam-lidar=...
 ```
 
-## 角色
+## 内容验证
 
-### publisher
+WSL 没有 mcap Python 库，使用自带无依赖解析器：
 
-获取 6 个 publisher：
-
-```text
-/sensor/camera_front
-/sensor/camera_near
-/sensor/camera_left
-/sensor/camera_right
-/sensor/imu
-/sensor/lidar
+```bash
+python3 examples/valley_drive/verify_mcap.py \
+  valley_drive_<时间戳>_<pid>
 ```
 
-通过 `exec::broker::Publisher::acquire_chunk()` 写入 CDR（camera / lidar）
-或 JSON（imu）payload 后发布。
+验证内容：
 
-### subscriber
+- 遮挡窗口相机灰度 = 0，窗口外 >0.25；
+- GNSS 隧道内 `NO_FIX`，隧道后 `FIX_3D`；
+- EGO 巡航约 12m/s，AEB 后接近刹停；
+- IMU AEB 段 ax 约 -4m/s²，隧道 ay 与 `v*yaw_rate` 一致；
+- LiDAR 正前方巡航接近前车距离，AEB 后递减。
 
-使用 `Broker::acquire_subscriber` 订阅同样 6 个 topic，统计接收数量。
+## 已知运行注意
 
-### recorder
-
-使用 `data::Recorder`，配置两个 bundle，各自独立写 MCAP：
-
-```text
-bundle camera
-  topics = /sensor/camera_front /sensor/camera_near
-           /sensor/camera_left /sensor/camera_right
-  max_file_size = 50MB
-  write_mode = ASYNC
-
-bundle sensor
-  topics = /sensor/imu /sensor/lidar
-  max_file_size = 50MB
-  write_mode = ASYNC
-```
-
-每个 topic 注册对应的 schema：camera / lidar 使用 `foxglove-messages` 生成的
-`ros2msg` schema（`cdr`），imu 使用本地 `jsonschema`（`json`）。因此 MCAP
-中的 channel 可以被 Foxglove 正确解析。
-
-`--trigger-after` 之后会在约 1 秒的窗口内随机创建 4 个 trigger：
-
-- 每个 trigger 都包含 `/sensor/imu` 和 `/sensor/camera_front`，再随机附带
-  0–4 个其它 topic；这样每个 trigger 会同时命中 camera 和 sensor 两个 bundle；
-- `before` / `after` 在 2–3 秒内随机，trigger 时间接近，因此录制窗口在时间上
-  互相重叠；
-- 启动时打印随机 seed 和每个 trigger 的时间、窗口、topic 数；每个 trigger
-  完成时打印聚合 manifest 和文件数。
-
-示例输出：
-
-```text
-recorder trigger seed=2649872161 count=4
-trigger 1/4 at +5116ms before=3s after=2s topics=2
-trigger 2/4 at +5596ms before=2s after=3s topics=4
-trigger 3/4 at +5633ms before=3s after=2s topics=6
-trigger 4/4 at +5691ms before=3s after=3s topics=4
-trigger done: drive-trigger-1 status=COMPLETE topics=2 manifest=... files=...
-```
-
-每个 trigger 写入自己的 MCAP / manifest。
-
-### monitor
-
-直接读取：
-
-```text
-dsh-metrics-<application>/channel_registry
-channel shm
-recorder_metrics
-```
-
-显示 Topic、Subscriber、Recorder 状态。
-
-## 说明
-
-- 示例不依赖旧版 `valley_base` / `valley_conf`。
-- 只使用当前安装包导出的：
-
-```text
-valley::data
-valley::exec
-valley::ipc
-```
-
-- `Synchronized<T>` 可用于 `topology.json` 中的 `shared` 区域。
+- 每次运行前必须清理残留共享内存，否则会出现
+  `Channel layout mismatch` / `active config hash mismatch`；`run_demo.sh`
+  已自动处理。
+- 宿主机负载过高可能让相机管线降频或出现 `PARTIAL_PRE_ROLL`，属于环境
+  瞬态；在正常负载下运行验收。

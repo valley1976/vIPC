@@ -93,4 +93,65 @@ struct Imu
     std::array<double, 9> linear_acceleration_covariance{};
 };
 
+struct Key_value
+{
+    std::string key;
+    std::string value;
+};
+
+struct Color
+{
+    double r = 0.0;
+    double g = 1.0;
+    double b = 0.0;
+    double a = 1.0;
+};
+
+struct LocationFix
+{
+    Timestamp timestamp;
+    std::string frame_id = "gnss";
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double altitude = 0.0;
+    std::array<double, 9> position_covariance{};
+    int position_covariance_type = 2;  // DIAGONAL_KNOWN
+    double heading = 0.0;
+    Vector3 velocity;
+    Color color;
+    std::vector<Key_value> metadata;
+};
+
+struct Odometry
+{
+    Timestamp timestamp;
+    std::string frame_id = "map";
+    std::string body_frame_id = "base_link";
+    Pose pose;
+    Vector3 linear_velocity;
+    Vector3 angular_velocity;
+    std::array<double, 9> pose_covariance{};
+    std::array<double, 9> velocity_covariance{};
+    std::vector<Key_value> metadata;
+};
+
+struct JointState
+{
+    std::string name = "steering_column";
+    double position = 0.0;
+    double velocity = 0.0;
+    double acceleration = 0.0;
+    double effort = 0.0;
+};
+
+struct Log
+{
+    Timestamp timestamp;
+    int level = 2;
+    std::string message;
+    std::string name;
+    std::string file;
+    int line = 0;
+};
+
 }  // namespace foxglove

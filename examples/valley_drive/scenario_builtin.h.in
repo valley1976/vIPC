@@ -1,0 +1,11 @@
+// Copyright (c) 2026 shangu.
+// Developed with DSH (DeepSeek Harness).
+
+#pragma once
+
+// 由 CMake 从 scenario.json 逐字嵌入；运行时文件缺失或解析失败时回退。
+namespace valley_drive {
+
+inline constexpr const char* kBuiltinScenario = R"SCENARIO_JSON(@VALLEY_SCENARIO_JSON@)SCENARIO_JSON";
+
+}  // namespace valley_drive

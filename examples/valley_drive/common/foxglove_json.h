@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 namespace foxglove {
 
@@ -94,6 +95,72 @@ inline nlohmann::json to_json(const Imu& message)
         {"angular_velocity_covariance", message.angular_velocity_covariance},
         {"linear_acceleration_covariance",
          message.linear_acceleration_covariance},
+    };
+}
+
+inline nlohmann::json to_json(const LocationFix& message)
+{
+    nlohmann::json metadata = nlohmann::json::array();
+    for (const auto& item : message.metadata)
+        metadata.push_back({{"key", item.key}, {"value", item.value}});
+
+    return nlohmann::json{
+        {"timestamp", to_json(message.timestamp)},
+        {"frame_id", message.frame_id},
+        {"latitude", message.latitude},
+        {"longitude", message.longitude},
+        {"altitude", message.altitude},
+        {"position_covariance", message.position_covariance},
+        {"position_covariance_type", message.position_covariance_type},
+        {"heading", message.heading},
+        {"velocity", to_json(message.velocity)},
+        {"color", {{"r", message.color.r},
+                   {"g", message.color.g},
+                   {"b", message.color.b},
+                   {"a", message.color.a}}},
+        {"metadata", std::move(metadata)},
+    };
+}
+
+inline nlohmann::json to_json(const Odometry& message)
+{
+    nlohmann::json metadata = nlohmann::json::array();
+    for (const auto& item : message.metadata)
+        metadata.push_back({{"key", item.key}, {"value", item.value}});
+
+    return nlohmann::json{
+        {"timestamp", to_json(message.timestamp)},
+        {"frame_id", message.frame_id},
+        {"body_frame_id", message.body_frame_id},
+        {"pose", to_json(message.pose)},
+        {"linear_velocity", to_json(message.linear_velocity)},
+        {"angular_velocity", to_json(message.angular_velocity)},
+        {"pose_covariance", message.pose_covariance},
+        {"velocity_covariance", message.velocity_covariance},
+        {"metadata", std::move(metadata)},
+    };
+}
+
+inline nlohmann::json to_json(const JointState& message)
+{
+    return nlohmann::json{
+        {"name", message.name},
+        {"position", message.position},
+        {"velocity", message.velocity},
+        {"acceleration", message.acceleration},
+        {"effort", message.effort},
+    };
+}
+
+inline nlohmann::json to_json(const Log& message)
+{
+    return nlohmann::json{
+        {"timestamp", to_json(message.timestamp)},
+        {"level", message.level},
+        {"message", message.message},
+        {"name", message.name},
+        {"file", message.file},
+        {"line", message.line},
     };
 }
 

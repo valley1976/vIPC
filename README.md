@@ -123,17 +123,19 @@ Linux：
 _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 ```
 
-构建 examples 后，可执行文件（以及 valley_drive 的 `run_demo` 脚本和
-`topology.json`）会复制到仓库根 `_runtime/<OS>_<ARCH>_<BuildType>/`：例如
+构建 examples 后，可执行文件（以及 valley_drive 的 `run_demo` 脚本、
+`topology.json`、`scenario.json`）会复制到仓库根
+`_runtime/<OS>_<ARCH>_<BuildType>/`：例如
 `_runtime/Windows_x86_64_Release/minimal/`、
 `_runtime/Windows_x86_64_Release/valley_drive/`。运行脚本会自动从 `dist/`
 查找 SDK 的 `supervisor` / `monitor`，优先从平台运行目录查找示例可执行文件；
-topology 和录制产物都写到本次运行目录，不会修改 SDK 目录。
-消息基于 `foxglove-messages`：camera / lidar 使用 ROS 2 `RawImage` /
-`LaserScan`（`ros2msg` + `cdr`），imu 使用本地 `foxglove.Imu` JSON schema。
-recorder 使用 camera / sensor 两个 bundle，并创建多个随机 trigger，覆盖相互
-重叠的 topic 和时间窗口。endpoint 由 `topology.json` 的 `application` 决定，
-`valley_drive` 与 supervisor 使用同一规则，不再手写 `--address`。
+topology、scenario 和录制产物都写到本次运行目录，不会修改 SDK 目录。
+
+`valley_drive` 实现「谷道通勤」场景：200Hz 单车模型驱动 4 路相机、IMU、
+LiDAR、GNSS、Odometry、Chassis；recorder 按四个驾驶事件触发 3 个 MCAP
+bundle。camera / lidar 使用 ROS 2 `RawImage` / `LaserScan`，其余使用
+Foxglove JSON schema。详细验收方式和内容校验见
+[examples/valley_drive/README.md](examples/valley_drive/README.md)。
 
 ## Benchmark
 

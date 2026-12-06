@@ -11,10 +11,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# recorder 在 5s 时触发，后录 5s，因此至少运行 10s。
-if ($Duration -lt 10) {
-    Write-Warning "Duration < 10s; using 10s so the recorder trigger can finish"
-    $Duration = 10
+# 场景约 30s；少于 30s 会截断 AEB/湿滑/接管事件。
+if ($Duration -lt 30) {
+    Write-Warning "Duration < 30s; using 30s for the driving scenario"
+    $Duration = 30
 }
 
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -146,7 +146,11 @@ New-Item -ItemType Directory -Force -Path $conf_dir | Out-Null
 $topology = Join-Path $conf_dir "topology.json"
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "topology.json") `
     -Destination $topology -Force
+$scenario = Join-Path $conf_dir "scenario.json"
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot "scenario.json") `
+    -Destination $scenario -Force
 Write-Host "config: $topology"
+Write-Host "scenario: $scenario"
 
 $application = [string](Get-Content -LiteralPath $topology -Raw -Encoding UTF8 |
     ConvertFrom-Json).application
@@ -180,7 +184,7 @@ try {
     Write-Host "==> subscriber"
     $processes += Start-Process -FilePath $exe `
         -ArgumentList @("subscriber", "--application", $application,
-                        "--duration", "$Duration") `
+                        "--duration", "$($Duration + 1)") `
         -WorkingDirectory $run_dir -PassThru `
         -RedirectStandardOutput (Join-Path $run_dir "subscriber.out") `
         -RedirectStandardError (Join-Path $run_dir "subscriber.err")
@@ -188,7 +192,7 @@ try {
     Write-Host "==> recorder"
     $processes += Start-Process -FilePath $exe `
         -ArgumentList @("recorder", "--application", $application,
-                        "--duration", "$Duration", "--trigger-after", "5",
+                        "--duration", "$($Duration + 2)",
                         "--storage", $run_dir) `
         -WorkingDirectory $run_dir -PassThru `
         -RedirectStandardOutput (Join-Path $run_dir "recorder.out") `
@@ -197,7 +201,8 @@ try {
     Write-Host "==> publisher"
     $processes += Start-Process -FilePath $exe `
         -ArgumentList @("publisher", "--application", $application,
-                        "--duration", "$Duration") `
+                        "--duration", "$($Duration + 1)",
+                        "--scenario", $scenario) `
         -WorkingDirectory $run_dir -PassThru `
         -RedirectStandardOutput (Join-Path $run_dir "publisher.out") `
         -RedirectStandardError (Join-Path $run_dir "publisher.err")
@@ -209,8 +214,8 @@ try {
         & cmd.exe /c $cmd
     }
 
-    Write-Host "running for $Duration seconds"
-    Start-Sleep -Seconds $Duration
+    Write-Host "running for $($Duration + 2) seconds"
+    Start-Sleep -Seconds ($Duration + 2)
 
     if (Test-Path $monitor) {
         Write-Host "==> monitor snapshot"

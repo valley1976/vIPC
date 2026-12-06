@@ -2,7 +2,9 @@
 # Copyright (c) 2026 shangu.
 # Developed with DSH (DeepSeek Harness).
 
-# valley_drive multi-process demo: supervisor / subscriber / recorder / publisher / monitor
+# 谷道通勤 multi-process demo:
+# supervisor / subscriber / recorder / publisher / monitor
+
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,12 +20,11 @@ is_valley_sdk() {
 
 release_arg="${1:-}"
 duration="${2:-30}"
-if (( duration < 10 )); then
-    echo "duration < 10s; using 10s so the recorder trigger can finish" >&2
-    duration=10
+if (( duration < 30 )); then
+    echo "duration < 30s; using 30s" >&2
+    duration=30
 fi
 
-# 1. 找 SDK：优先 VALLEY_SDK，其次仓库 dist/ 下当前架构的 Linux SDK。
 sdk="${VALLEY_SDK:-}"
 if ! is_valley_sdk "$sdk" && [[ -d "$root/dist" ]]; then
     for candidate in "$root"/dist/valley-*-linux-"$arch_name"; do
@@ -33,7 +34,6 @@ if ! is_valley_sdk "$sdk" && [[ -d "$root/dist" ]]; then
     done
 fi
 
-# 2. 找运行目录：第一个参数 > dist SDK > 仓库根 package 布局 > 旧 out 布局。
 if [[ -n "$release_arg" ]]; then
     release_dir="$release_arg"
 elif is_valley_sdk "$sdk"; then
@@ -62,7 +62,6 @@ if [[ ! -x "$supervisor" ]]; then
     exit 1
 fi
 
-# 3. 找示例可执行文件。SDK 包通常不带 valley_drive，需要单独 build。
 exe="${3:-${VALLEY_DRIVE_EXE:-}}"
 if [[ -z "$exe" ]]; then
     for candidate in \
@@ -70,8 +69,7 @@ if [[ -z "$exe" ]]; then
         "$root"/_runtime/*/valley_drive/valley_drive \
         "$bin_dir/valley_drive" \
         "$root/build/valley_drive_linux/valley_drive" \
-        "$root/build/valley_drive/valley_drive" \
-        "$root/examples/valley_drive/build/valley_drive"; do
+        "$root/build/valley_drive/valley_drive"; do
         if [[ -x "$candidate" ]]; then
             exe="$candidate"
             break
@@ -85,31 +83,43 @@ if [[ -z "$exe" || ! -x "$exe" ]]; then
     echo "missing valley_drive; build examples/valley_drive or pass it as arg 3" >&2
     exit 1
 fi
+
 echo "example: $exe"
 echo "sdk: $release_dir"
 
-# 运行库从 SDK 的 lib 加载；不要修改 SDK 目录本身。
 export LD_LIBRARY_PATH="$release_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 run_base="$PWD"
 run_dir="$run_base/valley_drive_$(date +%Y%m%d_%H%M%S)_$$"
 mkdir -p "$run_dir/conf"
 topology="$run_dir/conf/topology.json"
+scenario="$run_dir/conf/scenario.json"
 install -m 644 "$script_dir/topology.json" "$topology"
+install -m 644 "$script_dir/scenario.json" "$scenario"
 application="$(sed -n 's/.*"application"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
     "$topology" | head -n 1)"
 if [[ -z "$application" ]]; then
     echo "topology.json is missing application" >&2
     exit 1
 fi
+scenario="$(cd "$(dirname "$scenario")" && pwd)/$(basename "$scenario")"
 echo "config: $topology"
+echo "scenario: $scenario"
 echo "application: $application"
+
+# A previous abnormal exit can leave active vIPC state; CMake/topology then
+# reports Channel layout mismatch or active config hash mismatch.
+rm -f "/dev/shm/vIPC-chan-${application}" \
+      "/dev/shm/sem.vIPC-notify-FAULT" \
+      "/dev/shm/valley-metrics-${application}" \
+      "/tmp/dsh-channel-1000/${application}/active.json" 2>/dev/null || true
 
 pids=()
 cleanup() {
     for pid in "${pids[@]:-}"; do
         kill "$pid" 2>/dev/null || true
     done
+    wait 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
@@ -127,18 +137,23 @@ if ! grep -q "supervisor endpoint:" "$run_dir/supervisor.err" 2>/dev/null; then
     exit 1
 fi
 
-"$exe" subscriber --application "$application" --duration "$duration" \
+subscriber_duration=$((duration + 1))
+recorder_duration=$((duration + 2))
+publisher_duration=$((duration + 1))
+
+"$exe" subscriber --application "$application" --duration "$subscriber_duration" \
     >"$run_dir/subscriber.out" 2>"$run_dir/subscriber.err" &
-pids+=("$!")
+role_pids=("$!")
 
-"$exe" recorder --application "$application" --duration "$duration" \
-    --trigger-after 5 --storage "$run_dir" \
+"$exe" recorder --application "$application" --duration "$recorder_duration" \
+    --storage "$run_dir" \
     >"$run_dir/recorder.out" 2>"$run_dir/recorder.err" &
-pids+=("$!")
+role_pids+=("$!")
 
-"$exe" publisher --application "$application" --duration "$duration" \
+"$exe" publisher --application "$application" --duration "$publisher_duration" \
+    --scenario "$scenario" \
     >"$run_dir/publisher.out" 2>"$run_dir/publisher.err" &
-pids+=("$!")
+role_pids+=("$!")
 
 monitor_mode="${MONITOR:-auto}"
 if [[ "$monitor_mode" == "auto" ]]; then
@@ -151,13 +166,14 @@ fi
 
 if [[ "$monitor_mode" == "1" && -x "$monitor" ]]; then
     echo "monitor: $monitor (press q to exit)"
-    # UI must stay attached to the terminal; redirecting it hides the UI.
     "$monitor" --application "$application" || true
 else
     echo "running for $duration seconds; dir=$run_dir"
-    sleep "$duration"
-    "$monitor" --application "$application" --once || true
-    sleep 2
+    wait "${role_pids[@]}" 2>/dev/null || true
+    if [[ -x "$monitor" ]]; then
+        "$monitor" --application "$application" --once || true
+    fi
 fi
+
 echo "run dir: $run_dir"
-find "$run_dir" -maxdepth 1 -name '*.mcap' -printf '%f\n'
+find "$run_dir" -maxdepth 1 -name '*.mcap' -printf '%f\n' | sort

@@ -96,7 +96,7 @@ if [[ -x "$exe" ]]; then
     runtime_dir="$root/_runtime/${runtime_os}_${runtime_arch}_${build_type}/valley_drive"
     mkdir -p "$runtime_dir"
     cp "$exe" "$runtime_dir/valley_drive"
-    for name in run_demo.ps1 run_demo.sh topology.json; do
+    for name in run_demo.ps1 run_demo.sh topology.json scenario.json verify_mcap.py; do
         if [[ -f "$script_dir/$name" ]]; then
             cp "$script_dir/$name" "$runtime_dir/$name"
         fi

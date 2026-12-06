@@ -129,7 +129,8 @@ if (Test-Path $exe) {
     New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null
     $runtimeExe = Join-Path $runtimeDir 'valley_drive.exe'
     Copy-Item -LiteralPath $exe -Destination $runtimeExe -Force
-    foreach ($name in @('run_demo.ps1', 'run_demo.sh', 'topology.json')) {
+    foreach ($name in @('run_demo.ps1', 'run_demo.sh', 'topology.json',
+                        'scenario.json', 'verify_mcap.py')) {
         $source = Join-Path $scriptDir $name
         if (Test-Path $source) {
             Copy-Item -LiteralPath $source `

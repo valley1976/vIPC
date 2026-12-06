@@ -16,4 +16,12 @@ inline constexpr std::string_view laser_scan = R"FOX_LASER(@VALLEY_FOXGLOVE_LASE
 
 inline constexpr std::string_view imu = R"FOX_IMU(@VALLEY_FOXGLOVE_IMU@)FOX_IMU";
 
+inline constexpr std::string_view location_fix = R"FOX_FIX(@VALLEY_FOXGLOVE_LOCATION_FIX@)FOX_FIX";
+
+inline constexpr std::string_view odometry = R"FOX_ODOM(@VALLEY_FOXGLOVE_ODOMETRY@)FOX_ODOM";
+
+inline constexpr std::string_view joint_state = R"FOX_JOINT(@VALLEY_FOXGLOVE_JOINT_STATE@)FOX_JOINT";
+
+inline constexpr std::string_view log = R"FOX_LOG(@VALLEY_FOXGLOVE_LOG@)FOX_LOG";
+
 }  // namespace foxglove_schemas

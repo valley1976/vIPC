@@ -65,23 +65,41 @@ set(VALLEY_FOXGLOVE_SCHEMA_DIR
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
-  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json")
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LocationFix.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Odometry.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/JointState.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Log.json")
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
      VALLEY_FOXGLOVE_RAW_IMAGE)
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
      VALLEY_FOXGLOVE_LASER_SCAN)
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json"
      VALLEY_FOXGLOVE_IMU)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LocationFix.json"
+     VALLEY_FOXGLOVE_LOCATION_FIX)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Odometry.json"
+     VALLEY_FOXGLOVE_ODOMETRY)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/JointState.json"
+     VALLEY_FOXGLOVE_JOINT_STATE)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Log.json"
+     VALLEY_FOXGLOVE_LOG)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/scenario.json")
 configure_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/common/foxglove_schemas.h.in"
   "${CMAKE_CURRENT_BINARY_DIR}/foxglove_schemas.h"
   @ONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/scenario.json" VALLEY_SCENARIO_JSON)
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/scenario_builtin.h.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/scenario_builtin.h"
+  @ONLY)
 
 add_executable(valley_drive
   main.cpp
-  sensor/camera_device.cpp
-  sensor/imu_device.cpp
-  sensor/lidar_device.cpp)
+  common/scenario.cpp
+  common/ego_model.cpp)
 
 target_include_directories(valley_drive PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}
@@ -109,4 +127,4 @@ else()
 endif()
 
 install(TARGETS valley_drive RUNTIME DESTINATION bin)
-install(FILES topology.json DESTINATION conf)
+install(FILES topology.json scenario.json verify_mcap.py DESTINATION conf)
