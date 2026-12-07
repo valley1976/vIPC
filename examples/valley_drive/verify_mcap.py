@@ -311,7 +311,48 @@ def main():
     after_fix = [stamp for stamp in fix if stamp > tunnel_end]
     if not after_fix:
         raise SystemExit("gnss: no FIX_3D after tunnel")
-    print("gnss: no_fix=%d interval=%.3fs after_fix=%d" %
+    no_fix_values = [message["decoded"] for message in gnss
+                     if metadata_map(message["decoded"]).get("status") == "NO_FIX"]
+    lat_span = (max(v["latitude"] for v in no_fix_values) -
+                min(v["latitude"] for v in no_fix_values))
+    lng_span = (max(v["longitude"] for v in no_fix_values) -
+                min(v["longitude"] for v in no_fix_values))
+    if lat_span > 1e-9 or lng_span > 1e-9:
+        raise SystemExit("gnss: NO_FIX coordinates are not frozen")
+    for value in no_fix_values:
+        if (value["position_covariance"][0] < 1e5 or
+                abs(value["velocity"]["x"]) > 1e-9 or
+                abs(value["velocity"]["y"]) > 1e-9):
+            raise SystemExit("gnss: NO_FIX covariance/velocity is invalid")
+
+    # GNSS FIX: 经纬度是度、噪声是米；heading 是顺时针北向角。
+    fix_messages = [(message, message["decoded"]) for message in gnss
+                    if metadata_map(message["decoded"]).get("status") == "FIX_3D"]
+    if len(fix_messages) >= 2:
+        base_message, base_fix = fix_messages[0]
+        base_odom = nearest(ego, base_message["stamp_ns"])
+        if base_odom is not None:
+            for message, value in fix_messages[1:]:
+                odom = nearest(ego, message["stamp_ns"])
+                if odom is None:
+                    continue
+                dn = (value["latitude"] - base_fix["latitude"]) * 111320.0
+                de = ((value["longitude"] - base_fix["longitude"]) *
+                      111320.0 * math.cos(base_fix["latitude"] * math.pi / 180.0))
+                expected_n = (odom["decoded"]["pose"]["position"]["y"] -
+                              base_odom["decoded"]["pose"]["position"]["y"])
+                expected_e = (odom["decoded"]["pose"]["position"]["x"] -
+                              base_odom["decoded"]["pose"]["position"]["x"])
+                if abs(dn - expected_n) > 0.2 or abs(de - expected_e) > 0.2:
+                    raise SystemExit("gnss: FIX has wrong lat/lng unit or scale")
+                q = odom["decoded"]["pose"]["orientation"]
+                yaw = 2.0 * math.atan2(q["z"], q["w"])
+                expected_heading = (math.pi / 2.0 - yaw) % (2.0 * math.pi)
+                delta_heading = abs(value["heading"] - expected_heading)
+                delta_heading = min(delta_heading, 2.0 * math.pi - delta_heading)
+                if delta_heading > 0.05:
+                    raise SystemExit("gnss: heading is not clockwise-from-north")
+    print("gnss: no_fix=%d interval=%.3fs after_fix=%d frozen=yes" %
           (len(no_fix), (tunnel_end - tunnel_start) / 1e9, len(after_fix)))
 
     # 3. Ego speed and AEB window from odometry metadata.

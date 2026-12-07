@@ -101,6 +101,8 @@ void Ego_model::run()
     std::size_t step = 0;
     bool cut_applied = false;
     bool brake_applied = false;
+    bool aeb_started = false;
+    bool aeb_finished = false;
     double lead_s = scenario_.lead.distance0;
     double lead_v = scenario_.segments.front().v0;
     double x = 0.0;
@@ -124,14 +126,18 @@ void Ego_model::run()
                 : &scenario_.segments.back();
 
         const double span = std::max(1e-9, segment->t1 - segment->t0);
-        const double phase = smoothstep((t - segment->t0) / span);
-        const double v = segment->v0 + (segment->v1 - segment->v0) * phase;
+        const double progress =
+            std::clamp((t - segment->t0) / span, 0.0, 1.0);
+        // 速度按 spec 线性插值；只有光照使用 smoothstep。
+        const double v = segment->v0 + (segment->v1 - segment->v0) * progress;
         const double steer = segment->steer;
+        const double lux_phase = smoothstep(progress);
         const double lux =
-            segment->lux[0] + (segment->lux[1] - segment->lux[0]) * phase;
+            segment->lux[0] +
+            (segment->lux[1] - segment->lux[0]) * lux_phase;
         const double bump = segment->bump;
         const double ax =
-            (segment->v1 - segment->v0) / span;  // 设计减速度
+            (segment->v1 - segment->v0) / span;  // 线性段的设计加速度
         const double yaw_rate = v * std::tan(steer) / kWheel_base;
         const double ay = v * yaw_rate;
 
@@ -165,6 +171,12 @@ void Ego_model::run()
             }
         }
 
+        if (!aeb_started && t >= scenario_.lead.brake_t)
+            aeb_started = true;
+        if (aeb_started && !aeb_finished && v <= 0.05)
+            aeb_finished = true;
+        const bool aeb_active = aeb_started && !aeb_finished;
+
         Ego_sample sample;
         sample.t = t;
         sample.x = x;
@@ -183,6 +195,7 @@ void Ego_model::run()
         sample.lead_distance = std::max(0.0, lead_s - ego_s);
         sample.gnss_fix = segment->gnss;
         sample.camera_front_occluded = occluded;
+        sample.aeb_active = aeb_active;
         sample.epoch_ns = epoch_ns_;
         sample.stamp_ns =
             epoch_ns_ + static_cast<std::uint64_t>(t * 1e9);

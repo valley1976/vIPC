@@ -57,6 +57,12 @@ constexpr double kWheelBase = 2.7;
 constexpr double kRoadHalfWidth = 3.5;
 constexpr double kLeadHalfLength = 2.2;
 constexpr double kLeadHalfWidth = 0.9;
+#ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
+// ROS 2 LaserScan 用 NaN 表示无回波；JSON 回退不支持 NaN，使用 0 哨兵。
+constexpr double kNoReturn = std::numeric_limits<double>::quiet_NaN();
+#else
+constexpr double kNoReturn = 0.0;
+#endif
 
 const std::vector<std::string> kTopics = {
     "/sensor/camera_front", "/sensor/camera_near",
@@ -506,14 +512,16 @@ foxglove::LaserScan make_scan(const Ego_sample& sample, std::mt19937& generator)
                                                kRoadHalfWidth),
                                 ray_box_range(angle, sample.lead_distance));
         if (range < 1.0 || range > 80.0)
-            range = 0.0;
-        if (range > 0.0 && sample.bump > 0.1 &&
+            range = kNoReturn;
+        if (std::isfinite(range) && range > 0.0 && sample.bump > 0.1 &&
             uniform(generator) < sample.bump * 0.2) {
-            range = 0.0;
+            range = kNoReturn;
         }
         scan.ranges[i] = range;
         scan.intensities[i] =
-            range > 0.0 ? std::exp(-range / 35.0) : 0.0;
+            std::isfinite(range) && range > 0.0
+                ? std::exp(-range / 35.0)
+                : kNoReturn;
     }
     return scan;
 }
@@ -523,37 +531,58 @@ foxglove::LocationFix make_gnss(const Ego_sample& sample,
                                 foxglove::LocationFix& last_fix,
                                 std::mt19937& generator)
 {
-    std::normal_distribution<double> noise{0.0, 0.02};
+    // GNSS 噪声是米；纬度/经度必须以度输出。2cm 不能直接加到 degrees 上。
+    constexpr double kMetersPerDegreeLat = 111320.0;
+    constexpr double kPositionSigmaMeters = 0.02;
+    const double meters_per_degree_lng =
+        kMetersPerDegreeLat * std::cos(origin.latitude * kPi / 180.0);
+    std::normal_distribution<double> north_noise{
+        0.0, kPositionSigmaMeters};
+    std::normal_distribution<double> east_noise{
+        0.0, kPositionSigmaMeters};
+    std::normal_distribution<double> altitude_noise{
+        0.0, kPositionSigmaMeters};
+
     foxglove::LocationFix fix;
     fix.timestamp = timestamp_from_ns(jittered_stamp_from(sample.stamp_ns, generator, 0.5));
     fix.frame_id = "gnss";
     fix.color = {0.2, 1.0, 0.2, 1.0};
 
     if (sample.gnss_fix) {
-        const double lat = origin.latitude + sample.y / 111320.0;
-        const double lng =
-            origin.longitude +
-            sample.x / (111320.0 * std::cos(origin.latitude * kPi / 180.0));
-        fix.latitude = lat + noise(generator);
-        fix.longitude = lng + noise(generator);
-        fix.altitude = origin.altitude + noise(generator);
-        fix.position_covariance = {0.0004, 0, 0, 0, 0.0004, 0, 0, 0, 0.0009};
-        fix.heading = sample.yaw;
+        // ENU 米 -> 经纬度度；速度保持 ENU m/s，heading 为顺时针北向角度。
+        const double north = sample.y + north_noise(generator);
+        const double east = sample.x + east_noise(generator);
+        fix.latitude =
+            origin.latitude + north / kMetersPerDegreeLat;
+        fix.longitude =
+            origin.longitude + east / meters_per_degree_lng;
+        fix.altitude = origin.altitude + altitude_noise(generator);
+        // position_covariance 单位是 m^2：0.0004 = (2cm)^2。
+        fix.position_covariance = {0.0004, 0, 0, 0, 0.0004, 0, 0, 0, 0.0004};
+        fix.position_covariance_type = 2;
+        const double heading =
+            std::fmod(kPi * 0.5 - sample.yaw, 2.0 * kPi);
+        fix.heading = heading < 0.0 ? heading + 2.0 * kPi : heading;
         fix.velocity.x = std::cos(sample.yaw) * sample.v;
         fix.velocity.y = std::sin(sample.yaw) * sample.v;
         fix.metadata.push_back({"status", "FIX_3D"});
+        // 只保存最近一次有效定位；NO_FIX 不能覆盖它。
         last_fix = fix;
     } else {
+        // 隧道内保持最后一次有效定位：坐标和 heading 冻结，速度清零，
+        // 协方差放大，并标记 NO_FIX。
         fix = last_fix;
-        fix.timestamp = timestamp_from_ns(jittered_stamp_from(sample.stamp_ns, generator, 0.5));
+        fix.frame_id = "gnss";
+        fix.color = {0.2, 1.0, 0.2, 1.0};
+        fix.timestamp = timestamp_from_ns(
+            jittered_stamp_from(sample.stamp_ns, generator, 0.5));
         fix.position_covariance = {1e6, 0, 0, 0, 1e6, 0, 0, 0, 1e6};
-        fix.heading = sample.yaw;
+        fix.position_covariance_type = 2;
+        fix.heading = last_fix.heading;
         fix.velocity = {};
         fix.metadata.clear();
         fix.metadata.push_back({"status", "NO_FIX"});
-        last_fix = fix;
     }
-    fix.position_covariance_type = 2;
     return fix;
 }
 
@@ -573,7 +602,7 @@ foxglove::Odometry make_odometry(const Ego_sample& sample)
     odometry.velocity_covariance = {0.01, 0, 0, 0, 0.01, 0, 0, 0, 0.01};
     odometry.metadata = {
         {"steer", std::to_string(sample.steer)},
-        {"aeb", (sample.t >= 23.0 && sample.t <= 26.0) ? "true" : "false"},
+        {"aeb", sample.aeb_active ? "true" : "false"},
         {"lead_distance", std::to_string(sample.lead_distance)},
     };
     return odometry;
@@ -641,7 +670,7 @@ void run_publisher(const Options& options)
     for (std::size_t i = 0; i < 4; ++i) {
         threads.emplace_back([&, i] {
             std::mt19937 generator{static_cast<std::uint32_t>(i + 11)};
-            run_periodic(10.05, stop, [&] {
+            run_periodic(10.0, stop, [&] {
                 const auto sample = model.snapshot();
                 auto image = make_image(sample, i, generator);
                 const bool occluded =
@@ -705,10 +734,19 @@ void run_publisher(const Options& options)
     });
 
     threads.emplace_back([&] {
+        double last_steer = 0.0;
+        std::uint64_t last_stamp = 0;
         run_periodic(50, stop, [&] {
             const auto sample = model.snapshot();
-            (void)publish_json(*publishers[8],
-                               foxglove::to_json(make_chassis(sample)));
+            auto joint = make_chassis(sample);
+            if (last_stamp != 0 && sample.stamp_ns > last_stamp) {
+                joint.velocity =
+                    (sample.steer - last_steer) /
+                    (static_cast<double>(sample.stamp_ns - last_stamp) / 1e9);
+            }
+            last_steer = sample.steer;
+            last_stamp = sample.stamp_ns;
+            (void)publish_json(*publishers[8], foxglove::to_json(joint));
         });
     });
     const double run_seconds =

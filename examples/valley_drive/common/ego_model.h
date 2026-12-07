@@ -33,6 +33,7 @@ struct Ego_sample
     double lead_distance = 30.0;
     bool gnss_fix = true;
     bool camera_front_occluded = false;
+    bool aeb_active = false;
     std::uint64_t epoch_ns = 0;
     std::uint64_t stamp_ns = 0;
 };
