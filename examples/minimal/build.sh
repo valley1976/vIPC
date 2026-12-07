@@ -48,7 +48,7 @@ if ! is_valley_sdk "$sdk"; then
 fi
 sdk="$(cd "$sdk" && pwd)"
 
-build_dir="${VALLEY_BUILD_DIR:-$script_dir/build-${host_arch}}"
+build_dir="${VALLEY_BUILD_DIR:-$root/build/minimal_linux}"
 build_type="${VALLEY_RUNTIME_BUILD_TYPE:-Release}"
 
 case "$(uname -s)" in

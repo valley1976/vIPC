@@ -14,26 +14,26 @@
 ## Linux
 
 ```bash
-cmake -S . -B build \
+cmake -S . -B ../../build/minimal_linux \
   -DCMAKE_PREFIX_PATH=/path/to/valley-release
-cmake --build build
-LD_LIBRARY_PATH=/path/to/valley-release/lib ./build/minimal_channel
-LD_LIBRARY_PATH=/path/to/valley-release/lib ./build/minimal_event
-LD_LIBRARY_PATH=/path/to/valley-release/lib ./build/minimal_synchronized
-LD_LIBRARY_PATH=/path/to/valley-release/lib ./build/minimal_serve
+cmake --build ../../build/minimal_linux
+LD_LIBRARY_PATH=/path/to/valley-release/lib ../../build/minimal_linux/minimal_channel
+LD_LIBRARY_PATH=/path/to/valley-release/lib ../../build/minimal_linux/minimal_event
+LD_LIBRARY_PATH=/path/to/valley-release/lib ../../build/minimal_linux/minimal_synchronized
+LD_LIBRARY_PATH=/path/to/valley-release/lib ../../build/minimal_linux/minimal_serve
 ```
 
 ## Windows
 
 ```powershell
-cmake -S . -B build `
+cmake -S . -B ..\..\build\minimal_win `
   -DCMAKE_PREFIX_PATH=C:\path\to\valley-release
-cmake --build build --config Release
+cmake --build ..\..\build\minimal_win --config Release
 $env:PATH = "C:\path\to\valley-release\bin;$env:PATH"
-.\build\Release\minimal_channel.exe
-.\build\Release\minimal_event.exe
-.\build\Release\minimal_synchronized.exe
-.\build\Release\minimal_serve.exe
+..\..\build\minimal_win\Release\minimal_channel.exe
+..\..\build\minimal_win\Release\minimal_event.exe
+..\..\build\minimal_win\Release\minimal_synchronized.exe
+..\..\build\minimal_win\Release\minimal_serve.exe
 ```
 
 ## 一键构建
@@ -73,8 +73,8 @@ $env:VALLEY_SDK = 'C:\path\to\valley-release'
 .\build.ps1
 ```
 
-构建目录可以用 `VALLEY_BUILD_DIR` 覆盖；默认 Linux 为 `build-<arch>`，
-Windows 为 `build-windows`。
+构建目录可以用 `VALLEY_BUILD_DIR` 覆盖；默认 Linux 为
+`build/minimal_linux`，Windows 为 `build/minimal_win`。
 
 仓库根也提供总入口：
 

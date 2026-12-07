@@ -6,6 +6,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <memory>
@@ -34,9 +35,12 @@ int main()
 
         auto server = std::make_shared<serve::Server>(loop, address);
         const bool registered = server->register_method(
-            1, [](const serve::Session_base::Ptr&, serve::Message& request,
-                  std::vector<std::byte>& response) {
-                response = request.payload();
+            1, [](const serve::Session_base::Ptr&, const serve::Message& request,
+                  serve::Message& response) {
+                response = serve::Message::make_response(
+                    request.sequence(),
+                    static_cast<std::uint32_t>(serve::rpc::Status::OK),
+                    request.payload(), request.method());
             });
         if (!registered) {
             std::fprintf(stderr, "minimal_serve: register_method failed\n");
@@ -64,10 +68,10 @@ int main()
             }
             const bool accepted = connected->request(
                 1, payload,
-                [&done, &ok, &failed, &reply](serve::rpc::Status status,
-                                              std::vector<std::byte> body) {
-                    if (status == serve::rpc::Status::OK) {
-                        reply = std::move(body);
+                [&done, &ok, &failed, &reply](serve::Message response) {
+                    if (response.status() ==
+                        static_cast<std::uint32_t>(serve::rpc::Status::OK)) {
+                        reply = response.payload();
                         ok.store(true, std::memory_order_release);
                     } else {
                         failed.store(true, std::memory_order_release);

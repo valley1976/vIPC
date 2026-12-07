@@ -1,6 +1,0 @@
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/minimal_channel.dir
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/minimal_event.dir
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/minimal_synchronized.dir
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/minimal_serve.dir
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/ALL_BUILD.dir
-D:/projects/valley-sdk/examples/minimal/build-windows/CMakeFiles/ZERO_CHECK.dir

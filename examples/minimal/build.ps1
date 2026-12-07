@@ -72,7 +72,7 @@ $sdk = (Resolve-Path $sdk).Path
 $buildDir = if ($env:VALLEY_BUILD_DIR) {
     $env:VALLEY_BUILD_DIR
 } else {
-    Join-Path $scriptDir 'build-windows'
+    Join-Path $root 'build\minimal_win'
 }
 $buildType = if ($env:VALLEY_RUNTIME_BUILD_TYPE) {
     $env:VALLEY_RUNTIME_BUILD_TYPE
