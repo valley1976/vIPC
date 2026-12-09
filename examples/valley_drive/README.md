@@ -4,10 +4,11 @@
 
 ```text
 supervisor
+broker      —— 周期任务 metrics，供 monitor 显示 Broker 行
 publisher   —— 场景车辆模型 + 6 类传感器
 subscriber  —— 频率 / 端到端延迟 / 跨传感器时钟 skew
 recorder    —— 按驾驶事件触发 3 个 MCAP bundle
-monitor     —— supervisor 状态快照
+monitor     —— supervisor / broker / topic 状态快照
 ```
 
 场景约 30s：自检 → 城市巡航 → 红灯停起步 → 隧道 → 前车切入 AEB →
@@ -18,6 +19,14 @@ monitor     —— supervisor 状态快照
 本示例的 Linux 构建必须在 WSL 中执行：
 
 ```bash
+./examples/valley_drive/build.sh
+```
+
+启用可选 Fast CDR 后端：
+
+```bash
+VALLEY_CMAKE_PREFIX_PATH=/path/to/fastcdr \
+VALLEY_DRIVE_USE_FASTCDR=ON \
 ./examples/valley_drive/build.sh
 ```
 
@@ -33,6 +42,10 @@ monitor     —— supervisor 状态快照
   - `VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES` 控制双路径
   - `FOXGLOVE_MESSAGES_DIR` 可覆盖路径
   - `VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=OFF` 回退到本地 JSON
+- 可选 Fast CDR：`VALLEY_DRIVE_USE_FASTCDR=ON`，默认关闭
+  - 需要 `fastcdr >= 2`；可把安装前缀加入 `VALLEY_CMAKE_PREFIX_PATH`
+  - 公共接口为 `valley_drive::encode_cdr()` / `publish_cdr()`
+  - 默认后端仍是 `foxglove-messages` 生成的 XCDR1 编码器，不增加依赖
 
 构建完成后复制到：
 
@@ -55,9 +68,14 @@ _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 1. 清理残留的 `/dev/shm/vIPC-chan-<app>`、`sem.vIPC-notify-FAULT`、
    `valley-metrics-<app>`、`/tmp/dsh-channel-1000/<app>/active.json`；
 2. 启动 supervisor；
-3. 启动 subscriber、recorder、publisher；
-4. 等待进程结束并执行 monitor `--once`；
-5. 把 topology、scenario、日志和 MCAP 写入
+3. 启动 broker；
+   - `main_loop` 20ms
+   - `health_check` 1000ms
+   - `metrics_flush` 500ms
+   - `watchdog` 100ms
+4. 启动 subscriber、recorder、publisher；
+5. 等待进程结束并执行 monitor `--once`；
+6. 把 topology、scenario、日志和 MCAP 写入
    `valley_drive_<时间戳>_<pid>/`。
 
 publisher 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` 触发窗口
@@ -114,7 +132,10 @@ publisher 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` �
 | `/event/driving_event` | `foxglove.Log` | 事件驱动 | 32 × 4KB |
 
 相机和 LiDAR 使用 `ros2msg` + `cdr`，其余为 `jsonschema` + `json`。
-notification `FAULT` 声明四个事件名。
+notification `FAULT` 声明四个事件名。`topology.json` 还声明
+`broker` 周期任务（`main_loop` / `health_check` / `metrics_flush` /
+`watchdog`）由 `broker` 进程 claim，monitor 显示 `kind=BRK` 的 Broker 行和
+各任务的 ticks/miss/overrun/exec_max。
 
 ## Sensor model
 

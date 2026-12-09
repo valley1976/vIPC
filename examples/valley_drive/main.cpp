@@ -1,6 +1,7 @@
 // Copyright (c) 2026 shangu.
 // Developed with DSH (DeepSeek Harness).
 
+#include "common/cdr_codec.h"
 #include "common/ego_model.h"
 #include "common/foxglove_json.h"
 #include "common/foxglove_messages.h"
@@ -10,6 +11,7 @@
 #include "data/recorder_config.h"
 #include "data/trigger.h"
 
+#include "exec/cyclic_task.hpp"
 #include "exec/initializer.h"
 #include "ipc/channel.h"
 #include "ipc/event.h"
@@ -31,6 +33,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -195,18 +198,15 @@ bool publish_json(exec::Publisher& publisher, const nlohmann::json& message)
 
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
 template <typename Message>
-bool publish_encoded(exec::Publisher& publisher, const Message& message)
+bool publish_cdr(exec::Publisher& publisher, const Message& message)
 {
-    std::size_t required = 0;
-    (void)message.encode(nullptr, 0, &required);
-    if (required == 0)
-        return false;
     auto chunk = publisher.acquire_chunk();
-    if (!chunk || required > chunk->capacity())
+    if (!chunk)
         return false;
     std::size_t written = 0;
-    if (!message.encode(static_cast<std::uint8_t*>(chunk->data()),
-                        chunk->capacity(), &written) ||
+    if (!valley_drive::encode_cdr(
+            message, static_cast<std::uint8_t*>(chunk->data()),
+            chunk->capacity(), &written) ||
         written > chunk->capacity()) {
         return false;
     }
@@ -277,7 +277,7 @@ struct Options
 void usage(const char* exe)
 {
     std::printf(
-        "usage: %s <publisher|subscriber|recorder> [options]\n"
+        "usage: %s <broker|publisher|subscriber|recorder> [options]\n"
         "  --application NAME   supervisor application (default valley-drive)\n"
         "  --socket-dir DIR     POSIX supervisor socket directory (default /tmp)\n"
         "  --duration N         run seconds (default 30)\n"
@@ -679,7 +679,7 @@ void run_publisher(const Options& options)
                 if (!occluded && drop(generator) < 0.01)
                     return;
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
-                (void)publish_encoded(*publishers[i], to_ros2(image));
+                (void)publish_cdr(*publishers[i], to_ros2(image));
 #else
                 (void)publish_json(*publishers[i],
                                    foxglove::to_json(image));
@@ -704,7 +704,7 @@ void run_publisher(const Options& options)
             const auto sample = model.snapshot();
             const auto scan = make_scan(sample, generator);
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
-            (void)publish_encoded(*publishers[5], to_ros2(scan));
+            (void)publish_cdr(*publishers[5], to_ros2(scan));
 #else
             (void)publish_json(*publishers[5], foxglove::to_json(scan));
 #endif
@@ -1009,7 +1009,7 @@ void run_recorder(const Options& options)
         const auto schema = schema_for(topic);
         data::Topic recorder_topic;
         recorder_topic.name = topic;
-        recorder_topic.channel = &subscriber->channel();
+        recorder_topic.channel = subscriber->channel();
         recorder_topic.schema_name = schema.name;
         recorder_topic.schema_encoding = schema.encoding;
         recorder_topic.schema_data = schema.data;
@@ -1130,13 +1130,57 @@ void run_recorder(const Options& options)
     }
 }
 
+void run_broker(const Options& options)
+{
+    struct Task_spec
+    {
+        const char* name;
+        std::chrono::milliseconds period;
+        std::chrono::milliseconds deadline;
+    };
+    const Task_spec specs[] = {
+        {"main_loop", std::chrono::milliseconds{20}, std::chrono::milliseconds{15}},
+        {"health_check", std::chrono::milliseconds{1000}, std::chrono::milliseconds{900}},
+        {"metrics_flush", std::chrono::milliseconds{500}, std::chrono::milliseconds{450}},
+        {"watchdog", std::chrono::milliseconds{100}, std::chrono::milliseconds{90}},
+    };
+
+    std::vector<std::unique_ptr<exec::Cyclic_task>> tasks;
+    std::vector<std::thread> threads;
+    tasks.reserve(std::size(specs));
+    threads.reserve(std::size(specs));
+    for (const auto& spec : specs) {
+        auto stats = exec::acquire_periodic_stats(spec.name, spec.period,
+                                                  spec.deadline);
+        if (!stats)
+            std::fprintf(stderr, "broker: cannot claim %s\n", spec.name);
+        exec::Cyclic_task::Config config;
+        config.name = spec.name;
+        config.period = spec.period;
+        config.deadline = spec.deadline;
+        config.stats_writer = std::move(stats);
+        auto task = std::make_unique<exec::Cyclic_task>(
+            std::move(config), [] {});
+        exec::Cyclic_task* task_ptr = task.get();
+        tasks.push_back(std::move(task));
+        threads.emplace_back([task_ptr] { task_ptr->run(); });
+    }
+
+    std::this_thread::sleep_for(
+        std::chrono::seconds{std::max(1, options.duration_sec)});
+    for (auto& task : tasks)
+        task->stop();
+    for (auto& thread : threads)
+        thread.join();
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     const Options options = parse_args(argc, argv);
-    if (options.role != "publisher" && options.role != "subscriber" &&
-        options.role != "recorder") {
+    if (options.role != "broker" && options.role != "publisher" &&
+        options.role != "subscriber" && options.role != "recorder") {
         std::fprintf(stderr, "unknown role: %s\n", options.role.c_str());
         return 2;
     }
@@ -1145,10 +1189,14 @@ int main(int argc, char** argv)
     initializer.mode = exec::Model::BROKER;
     initializer.application = options.application;
     initializer.socket_dir = options.socket_dir;
-    initializer.client_name = options.role == "subscriber"
-                                  ? "realtime"
-                                  : (options.role == "recorder" ? "recorder"
-                                                                : "publisher");
+    if (options.role == "subscriber")
+        initializer.client_name = "realtime";
+    else if (options.role == "recorder")
+        initializer.client_name = "recorder";
+    else if (options.role == "broker")
+        initializer.client_name = "broker";
+    else
+        initializer.client_name = "publisher";
     if (!exec::initialize(initializer)) {
         std::fprintf(stderr,
                      "exec initialize failed: application=%s socket_dir=%s\n",
@@ -1160,6 +1208,8 @@ int main(int argc, char** argv)
         run_publisher(options);
     else if (options.role == "subscriber")
         run_subscriber(options);
+    else if (options.role == "broker")
+        run_broker(options);
     else
         run_recorder(options);
     return 0;

@@ -181,6 +181,14 @@ try {
         throw "supervisor did not become ready"
     }
 
+    Write-Host "==> broker"
+    $processes += Start-Process -FilePath $exe `
+        -ArgumentList @("broker", "--application", $application,
+                        "--duration", "$($Duration + 4)") `
+        -WorkingDirectory $run_dir -PassThru `
+        -RedirectStandardOutput (Join-Path $run_dir "broker.out") `
+        -RedirectStandardError (Join-Path $run_dir "broker.err")
+
     Write-Host "==> subscriber"
     $processes += Start-Process -FilePath $exe `
         -ArgumentList @("subscriber", "--application", $application,

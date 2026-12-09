@@ -81,6 +81,9 @@ fi
 if [[ -n "${VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES:-}" ]]; then
     cmake_args+=("-DVALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=$VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES")
 fi
+if [[ -n "${VALLEY_DRIVE_USE_FASTCDR:-}" ]]; then
+    cmake_args+=("-DVALLEY_DRIVE_USE_FASTCDR=$VALLEY_DRIVE_USE_FASTCDR")
+fi
 
 if ! cmake "${cmake_args[@]}"; then
     echo "build.sh: cmake configure failed; set VALLEY_CMAKE_PREFIX_PATH to dependency configs or VALLEY_CONAN_TOOLCHAIN" >&2

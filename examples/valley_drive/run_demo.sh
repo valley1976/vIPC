@@ -140,6 +140,12 @@ fi
 subscriber_duration=$((duration + 1))
 recorder_duration=$((duration + 2))
 publisher_duration=$((duration + 1))
+broker_duration=$((duration + 4))
+
+# 独立 broker 进程：用于 monitor 的 Broker 行和周期任务指标。
+"$exe" broker --application "$application" --duration "$broker_duration" \
+    >"$run_dir/broker.out" 2>"$run_dir/broker.err" &
+pids+=("$!")
 
 "$exe" subscriber --application "$application" --duration "$subscriber_duration" \
     >"$run_dir/subscriber.out" 2>"$run_dir/subscriber.err" &

@@ -13,6 +13,15 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 option(VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES
   "Use the foxglove-messages project for Foxglove message encoding" ON)
+option(VALLEY_DRIVE_USE_FASTCDR
+  "Use eProsima Fast CDR for camera/LiDAR CDR encoding" OFF)
+if (VALLEY_DRIVE_USE_FASTCDR AND NOT VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES)
+  message(FATAL_ERROR
+    "VALLEY_DRIVE_USE_FASTCDR requires VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES=ON")
+endif()
+if (VALLEY_DRIVE_USE_FASTCDR)
+  find_package(fastcdr 2 CONFIG REQUIRED)
+endif()
 set(FOXGLOVE_MESSAGES_DIR
   "${CMAKE_CURRENT_SOURCE_DIR}/../../foxglove-messages"
   CACHE PATH "Path to the foxglove-messages project")
@@ -118,6 +127,12 @@ if (VALLEY_DRIVE_USE_FOXGLOVE_MESSAGES)
   target_link_libraries(valley_drive PRIVATE foxglove::foxglove_messages_ros2)
   target_compile_definitions(valley_drive
     PRIVATE VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES=1)
+endif()
+
+if (VALLEY_DRIVE_USE_FASTCDR)
+  target_link_libraries(valley_drive PRIVATE fastcdr)
+  target_compile_definitions(valley_drive
+    PRIVATE VALLEY_DRIVE_USE_FASTCDR=1)
 endif()
 
 if (MSVC)

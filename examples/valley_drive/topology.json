@@ -45,5 +45,14 @@
     {"name": "FAULT",
      "event": ["camera_occluded", "aeb_triggered", "slippery_road",
                "driver_takeover"]}
-  ]
+  ],
+  "broker": [{
+    "name": "broker",
+    "cyclic_task": [
+      {"name": "main_loop", "affinity": 0, "priority": ""},
+      {"name": "health_check", "affinity": 0, "priority": ""},
+      {"name": "metrics_flush", "affinity": 0, "priority": ""},
+      {"name": "watchdog", "affinity": 0, "priority": ""}
+    ]
+  }]
 }
