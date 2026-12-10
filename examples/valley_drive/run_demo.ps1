@@ -189,31 +189,35 @@ try {
         -RedirectStandardOutput (Join-Path $run_dir "broker.out") `
         -RedirectStandardError (Join-Path $run_dir "broker.err")
 
-    Write-Host "==> subscriber"
-    $processes += Start-Process -FilePath $exe `
-        -ArgumentList @("subscriber", "--application", $application,
-                        "--duration", "$($Duration + 1)") `
-        -WorkingDirectory $run_dir -PassThru `
-        -RedirectStandardOutput (Join-Path $run_dir "subscriber.out") `
-        -RedirectStandardError (Join-Path $run_dir "subscriber.err")
+    $triggerAddress = "ipc://vIPC-trigger-$application"
 
     Write-Host "==> recorder"
     $processes += Start-Process -FilePath $exe `
         -ArgumentList @("recorder", "--application", $application,
                         "--duration", "$($Duration + 2)",
-                        "--storage", $run_dir) `
+                        "--storage", $run_dir,
+                        "--trigger-address", $triggerAddress) `
         -WorkingDirectory $run_dir -PassThru `
         -RedirectStandardOutput (Join-Path $run_dir "recorder.out") `
         -RedirectStandardError (Join-Path $run_dir "recorder.err")
 
-    Write-Host "==> publisher"
+    Write-Host "==> processor"
     $processes += Start-Process -FilePath $exe `
-        -ArgumentList @("publisher", "--application", $application,
+        -ArgumentList @("processor", "--application", $application,
+                        "--duration", "$($Duration + 1)",
+                        "--trigger-address", $triggerAddress) `
+        -WorkingDirectory $run_dir -PassThru `
+        -RedirectStandardOutput (Join-Path $run_dir "processor.out") `
+        -RedirectStandardError (Join-Path $run_dir "processor.err")
+
+    Write-Host "==> sensor"
+    $processes += Start-Process -FilePath $exe `
+        -ArgumentList @("sensor", "--application", $application,
                         "--duration", "$($Duration + 1)",
                         "--scenario", $scenario) `
         -WorkingDirectory $run_dir -PassThru `
-        -RedirectStandardOutput (Join-Path $run_dir "publisher.out") `
-        -RedirectStandardError (Join-Path $run_dir "publisher.err")
+        -RedirectStandardOutput (Join-Path $run_dir "sensor.out") `
+        -RedirectStandardError (Join-Path $run_dir "sensor.err")
 
     if (-not $Headless -and (Test-Path $monitor)) {
         Write-Host "==> monitor"

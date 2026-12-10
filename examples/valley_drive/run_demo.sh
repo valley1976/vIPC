@@ -109,10 +109,12 @@ echo "application: $application"
 
 # A previous abnormal exit can leave active vIPC state; CMake/topology then
 # reports Channel layout mismatch or active config hash mismatch.
+trigger_address="ipc:///tmp/vIPC-trigger-${application}.sock"
 rm -f "/dev/shm/vIPC-chan-${application}" \
       "/dev/shm/sem.vIPC-notify-FAULT" \
       "/dev/shm/valley-metrics-${application}" \
-      "/tmp/dsh-channel-1000/${application}/active.json" 2>/dev/null || true
+      "/tmp/dsh-channel-1000/${application}/active.json" \
+      "/tmp/vIPC-trigger-${application}.sock" 2>/dev/null || true
 
 pids=()
 cleanup() {
@@ -137,9 +139,9 @@ if ! grep -q "supervisor endpoint:" "$run_dir/supervisor.err" 2>/dev/null; then
     exit 1
 fi
 
-subscriber_duration=$((duration + 1))
+processor_duration=$((duration + 1))
 recorder_duration=$((duration + 2))
-publisher_duration=$((duration + 1))
+sensor_duration=$((duration + 1))
 broker_duration=$((duration + 4))
 
 # 独立 broker 进程：用于 monitor 的 Broker 行和周期任务指标。
@@ -147,18 +149,19 @@ broker_duration=$((duration + 4))
     >"$run_dir/broker.out" 2>"$run_dir/broker.err" &
 pids+=("$!")
 
-"$exe" subscriber --application "$application" --duration "$subscriber_duration" \
-    >"$run_dir/subscriber.out" 2>"$run_dir/subscriber.err" &
+"$exe" recorder --application "$application" --duration "$recorder_duration" \
+    --storage "$run_dir" --trigger-address "$trigger_address" \
+    >"$run_dir/recorder.out" 2>"$run_dir/recorder.err" &
 role_pids=("$!")
 
-"$exe" recorder --application "$application" --duration "$recorder_duration" \
-    --storage "$run_dir" \
-    >"$run_dir/recorder.out" 2>"$run_dir/recorder.err" &
+"$exe" processor --application "$application" --duration "$processor_duration" \
+    --trigger-address "$trigger_address" \
+    >"$run_dir/processor.out" 2>"$run_dir/processor.err" &
 role_pids+=("$!")
 
-"$exe" publisher --application "$application" --duration "$publisher_duration" \
+"$exe" sensor --application "$application" --duration "$sensor_duration" \
     --scenario "$scenario" \
-    >"$run_dir/publisher.out" 2>"$run_dir/publisher.err" &
+    >"$run_dir/sensor.out" 2>"$run_dir/sensor.err" &
 role_pids+=("$!")
 
 monitor_mode="${MONITOR:-auto}"

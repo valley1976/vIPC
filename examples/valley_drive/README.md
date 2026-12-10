@@ -5,9 +5,9 @@
 ```text
 supervisor
 broker      —— 周期任务 metrics，供 monitor 显示 Broker 行
-publisher   —— 场景车辆模型 + 6 类传感器
-subscriber  —— 频率 / 端到端延迟 / 跨传感器时钟 skew
-recorder    —— 按驾驶事件触发 3 个 MCAP bundle
+sensor      —— 场景车辆模型 + 6 类传感器，发布感知数据
+processor   —— 消费数据、统计频率/延迟/skew，并发送 Trigger
+recorder    —— Trigger_sink 接收 Trigger，录制 3 个 MCAP bundle
 monitor     —— supervisor / broker / topic 状态快照
 ```
 
@@ -66,20 +66,23 @@ _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 第一个参数是 SDK 目录（留空自动查找），第二个参数是运行秒数。运行脚本会：
 
 1. 清理残留的 `/dev/shm/vIPC-chan-<app>`、`sem.vIPC-notify-FAULT`、
-   `valley-metrics-<app>`、`/tmp/dsh-channel-1000/<app>/active.json`；
+   `valley-metrics-<app>`、`/tmp/dsh-channel-1000/<app>/active.json` 和
+   `/tmp/vIPC-trigger-<app>.sock`；
 2. 启动 supervisor；
 3. 启动 broker；
    - `main_loop` 20ms
    - `health_check` 1000ms
    - `metrics_flush` 500ms
    - `watchdog` 100ms
-4. 启动 subscriber、recorder、publisher；
+4. 启动 recorder（Trigger_sink），再启动 processor（Trigger_client），
+   最后启动 sensor；
 5. 等待进程结束并执行 monitor `--once`；
 6. 把 topology、scenario、日志和 MCAP 写入
    `valley_drive_<时间戳>_<pid>/`。
 
-publisher 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` 触发窗口
-依赖 topology 的 ring 容量。
+sensor 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` 触发窗口
+依赖 topology 的 ring 容量。recorder 和 processor 必须使用同一个
+`--trigger-address`。
 
 ## Scenario
 
@@ -134,8 +137,9 @@ publisher 在启动后延迟 0.5s 再启动设备，recorder 的 `before=10s` �
 相机和 LiDAR 使用 `ros2msg` + `cdr`，其余为 `jsonschema` + `json`。
 notification `FAULT` 声明四个事件名。`topology.json` 还声明
 `broker` 周期任务（`main_loop` / `health_check` / `metrics_flush` /
-`watchdog`）由 `broker` 进程 claim，monitor 显示 `kind=BRK` 的 Broker 行和
-各任务的 ticks/miss/overrun/exec_max。
+`watchdog`）由 `broker` 进程 claim。sensor / processor / recorder 各自
+claim 一个 `process_heartbeat` 周期任务，因此 monitor 显示四个
+`kind=BRK` 的 Broker 行和各任务的 ticks/miss/overrun/exec_max。
 
 ## Sensor model
 
@@ -143,7 +147,7 @@ notification `FAULT` 声明四个事件名。`topology.json` 还声明
   `snapshot()` 拷贝，保证物理一致；
 - **相机**：640×480 `mono8`，亮度随 lux、条纹密度随车速；前相机遮挡时全黑；
   1% 随机丢帧；时间戳加 N(0, 1.5ms) 抖动。相机调度严格为 10Hz，因此
-  1% 丢帧后 subscriber 实测接收频率约为 9.9Hz（这是丢帧，不是降频）。
+  1% 丢帧后 processor 实测接收频率约为 9.9Hz（这是丢帧，不是降频）。
 - **IMU**：200Hz，动力学角速度/加速度 + 零偏漂移 + 高斯噪声 + 路面 bump；
   z 轴含 9.81；
 - **LiDAR**：360 点，道路边界按曲率圆弧近似，前车 AABB slab 求交；
@@ -163,9 +167,14 @@ lidar   /sensor/lidar
 vehicle imu + gnss + ego_state + chassis
 ```
 
-全部 ASYNC，独立 `max_queue_bytes`。`/event/driving_event` 不进入 bundle；
-recorder 用独立 event watcher（pull subscriber + `skip_to_latest` +
-`publish_time_ns` 去重）把事件转换成 trigger：
+全部 ASYNC，独立 `max_queue_bytes`。camera 使用独立 `thread_lane`，
+lidar/vehicle 共用 `sensors` lane；recorder 启用 rc23 的
+`sync_on_close` 和启动时的不完整 MCAP 扫描。周期 fdatasync 默认关闭，
+避免在 demo 中放大 recorder 的写抖动。
+`/event/driving_event` 不进入 bundle；
+processor 用独立 event watcher（pull subscriber + `skip_to_latest`）把事件
+转换成 `data::Trigger`，再通过 `Trigger_client` 发到 recorder 的
+`Trigger_sink`：
 
 | 事件 | before | after | topics |
 |---|---:|---:|---|
@@ -174,16 +183,17 @@ recorder 用独立 event watcher（pull subscriber + `skip_to_latest` +
 | `slippery_road` | 3s | 3s | 车辆 4 |
 | `driver_takeover` | 10s | 1s | 全量 9 |
 
-最短 after 为 1s；若运行结束前没有事件，会记录 fallback trigger。
-recorder 输出 `written/dropped/segments/pre_roll_truncated/late`。
+recorder 的 sink handler 调用 `Recorder::record()`，并输出
+`written/dropped/segments/pre_roll_truncated/late`。
 
-## Subscriber
+## Processor
 
-每个 topic 独立 reader/handler 和统计；消息时间戳解析：
+processor 每个 topic 独立 reader/handler 和统计；消息时间戳解析：
 
 - 相机/LiDAR：CDR 头部 `abs-4` 对齐基准，传感器时间戳在 payload 偏移 +4；
 - 其它：JSON `timestamp`。
 
+触发事件由 processor 的 event watcher 处理，经 `Trigger_client` 发送。
 输出实测频率、端到端延迟 p50/p99，以及最新 2s 窗口的最近邻中位 skew：
 
 ```text

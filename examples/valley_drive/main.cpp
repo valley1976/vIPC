@@ -10,12 +10,14 @@
 #include "data/recorder.h"
 #include "data/recorder_config.h"
 #include "data/trigger.h"
+#include "data/trigger_sink.h"
 
 #include "exec/cyclic_task.hpp"
 #include "exec/initializer.h"
 #include "ipc/channel.h"
 #include "ipc/event.h"
 #include "ipc/notification.h"
+#include "serve/event_loop.h"
 
 #include "foxglove_schemas.h"
 
@@ -271,18 +273,25 @@ struct Options
     std::string socket_dir = "/tmp";
     std::string storage = ".";
     std::string scenario;
+#ifdef _WIN32
+    std::string trigger_address = "ipc://vIPC-trigger-valley-drive";
+#else
+    std::string trigger_address =
+        "ipc:///tmp/vIPC-trigger-valley-drive.sock";
+#endif
     int duration_sec = 30;
 };
 
 void usage(const char* exe)
 {
     std::printf(
-        "usage: %s <broker|publisher|subscriber|recorder> [options]\n"
+        "usage: %s <broker|sensor|processor|recorder> [options]\n"
         "  --application NAME   supervisor application (default valley-drive)\n"
         "  --socket-dir DIR     POSIX supervisor socket directory (default /tmp)\n"
         "  --duration N         run seconds (default 30)\n"
-        "  --scenario FILE      scenario.json path (publisher)\n"
-        "  --storage DIR        recorder output directory\n",
+        "  --scenario FILE      scenario.json path (sensor)\n"
+        "  --storage DIR        recorder output directory\n"
+        "  --trigger-address A  trigger sink/client address\n",
         exe);
 }
 
@@ -313,6 +322,8 @@ Options parse_args(int argc, char** argv)
             options.scenario = value("--scenario");
         else if (arg == "--storage")
             options.storage = value("--storage");
+        else if (arg == "--trigger-address")
+            options.trigger_address = value("--trigger-address");
         else if (arg == "--help" || arg == "-h") {
             usage(argv[0]);
             std::exit(0);
@@ -631,7 +642,7 @@ foxglove::Log make_log(const Scenario_event& event)
     return log;
 }
 
-void run_publisher(const Options& options)
+void run_sensor(const Options& options)
 {
     const auto scenario = valley_drive::Scenario::load(options.scenario);
     std::vector<std::shared_ptr<exec::Publisher>> publishers;
@@ -875,7 +886,81 @@ double median_nearest_skew(std::vector<std::uint64_t> left,
     return static_cast<double>(differences[differences.size() / 2]) / 1e6;
 }
 
-void run_subscriber(const Options& options)
+struct Trigger_rule
+{
+    std::string event;
+    std::size_t before_sec = 0;
+    std::size_t after_sec = 0;
+    std::vector<std::string> topics;
+};
+
+std::vector<std::string> all_topics()
+{
+    return kRecordedTopics;
+}
+
+const std::vector<Trigger_rule>& trigger_rules()
+{
+    static const std::vector<Trigger_rule> rules = {
+        {"camera_occluded", 2, 2, kCameraTopics},
+        {"aeb_triggered", 5, 3, all_topics()},
+        {"slippery_road", 3, 3, kVehicleTopics},
+        {"driver_takeover", 10, 1, all_topics()},
+    };
+    return rules;
+}
+
+void run_trigger_watcher(exec::Subscriber& event_subscriber,
+                         data::Trigger_client& trigger_client,
+                         const std::atomic<bool>& stop)
+{
+    auto* reader = event_subscriber.make_reader();
+    if (!reader) {
+        std::fprintf(stderr, "trigger watcher reader failed\n");
+        return;
+    }
+    // 不 skip_to_latest：允许 processor 晚于 sensor 启动时消费 event ring 中
+    // 的积压事件。
+    while (!stop.load(std::memory_order_acquire)) {
+        while (reader->try_read()) {
+            try {
+                const auto text = std::string{
+                    static_cast<const char*>(reader->payload()),
+                    reader->payload_size()};
+                const auto json = nlohmann::json::parse(text);
+                const auto name = json.value("name", std::string{});
+                const auto& timestamp = json["timestamp"];
+                const auto stamp_ns =
+                    timestamp.value("sec", 0ULL) * 1000000000ULL +
+                    timestamp.value("nsec", 0ULL);
+                const auto& rules = trigger_rules();
+                const auto rule = std::find_if(
+                    rules.begin(), rules.end(),
+                    [&name](const Trigger_rule& item) {
+                        return item.event == name;
+                    });
+                if (rule == rules.end())
+                    continue;
+                auto trigger = data::Trigger::make_unique(
+                    "event-" + name, "valley-drive",
+                    std::chrono::milliseconds{stamp_ns / 1000000ULL},
+                    rule->before_sec, rule->after_sec);
+                trigger->description = "driving event " + name;
+                trigger->topic = rule->topics;
+                if (trigger_client.send(*trigger)) {
+                    std::printf("trigger sent: %s\n", name.c_str());
+                } else {
+                    std::fprintf(stderr, "trigger send failed: %s: %s\n",
+                                 name.c_str(), trigger_client.error().c_str());
+                }
+            } catch (const std::exception&) {
+            }
+        }
+        std::this_thread::sleep_for(20ms);
+    }
+}
+
+void run_processor(const Options& options)
 {
     const auto attach_ns = now_ns();
     std::vector<std::unique_ptr<exec::Subscriber>> subscribers;
@@ -893,11 +978,27 @@ void run_subscriber(const Options& options)
         subscribers.push_back(std::move(subscriber));
     }
 
+    auto event_subscriber =
+        exec::acquire_subscriber("/event/driving_event", "event_watcher");
+    data::Trigger_client::Options trigger_options;
+    trigger_options.address = options.trigger_address;
+    trigger_options.connect_timeout = 2000ms;
+    trigger_options.request_timeout = 2000ms;
+    // Trigger_client::send() 会在未连接时自动 connect；不在启动时强依赖
+    // recorder 已就绪。
+    data::Trigger_client trigger_client{trigger_options};
+
     std::vector<std::thread> threads;
     for (std::size_t i = 0; i < subscribers.size(); ++i) {
         threads.emplace_back([&, i] {
             run_subscriber_topic(*subscribers[i], stats[i], stop,
                                  attach_ns);
+        });
+    }
+    std::thread trigger_thread;
+    if (event_subscriber) {
+        trigger_thread = std::thread([&] {
+            run_trigger_watcher(*event_subscriber, trigger_client, stop);
         });
     }
 
@@ -909,6 +1010,8 @@ void run_subscriber(const Options& options)
     stop.store(true, std::memory_order_release);
     for (auto& thread : threads)
         thread.join();
+    if (trigger_thread.joinable())
+        trigger_thread.join();
 
     for (auto& item : stats) {
         std::sort(item.timestamps.begin(), item.timestamps.end());
@@ -940,19 +1043,6 @@ void run_subscriber(const Options& options)
         median_nearest_skew(front.timestamps, lidar.timestamps));
 }
 
-struct Trigger_rule
-{
-    std::string event;
-    std::size_t before_sec = 0;
-    std::size_t after_sec = 0;
-    std::vector<std::string> topics;
-};
-
-std::vector<std::string> all_topics()
-{
-    return kRecordedTopics;
-}
-
 void run_recorder(const Options& options)
 {
     data::Recorder_config config;
@@ -964,6 +1054,7 @@ void run_recorder(const Options& options)
     camera_bundle.max_file_size = 256 * 1024 * 1024;
     camera_bundle.max_queue_bytes = 256 * 1024 * 1024;
     camera_bundle.write_mode = data::Write_mode::ASYNC;
+    camera_bundle.thread_lane = "camera";
 
     data::Bundle_config lidar_bundle;
     lidar_bundle.name = "lidar";
@@ -971,6 +1062,7 @@ void run_recorder(const Options& options)
     lidar_bundle.max_file_size = 64 * 1024 * 1024;
     lidar_bundle.max_queue_bytes = 64 * 1024 * 1024;
     lidar_bundle.write_mode = data::Write_mode::ASYNC;
+    lidar_bundle.thread_lane = "sensors";
 
     data::Bundle_config vehicle_bundle;
     vehicle_bundle.name = "vehicle";
@@ -978,12 +1070,20 @@ void run_recorder(const Options& options)
     vehicle_bundle.max_file_size = 128 * 1024 * 1024;
     vehicle_bundle.max_queue_bytes = 128 * 1024 * 1024;
     vehicle_bundle.write_mode = data::Write_mode::ASYNC;
+    vehicle_bundle.thread_lane = "sensors";
 
     config.bundles = {camera_bundle, lidar_bundle, vehicle_bundle};
 
     data::Recorder_options recorder_options;
     recorder_options.storage_directory = options.storage;
     recorder_options.poll_interval = 20ms;
+    recorder_options.sync_on_close = true;
+    recorder_options.sync_interval_ms = 0;
+    recorder_options.sync_interval_bytes = 0;
+    recorder_options.check_incomplete_mcap = true;
+    recorder_options.on_incomplete_mcap = [](const std::string& path) {
+        std::fprintf(stderr, "incomplete MCAP: %s\n", path.c_str());
+    };
     recorder_options.on_trigger_done = [](const data::Trigger& trigger) {
         std::printf(
             "trigger done: %s status=%s topics=%zu manifest=%s files=%zu\n",
@@ -1022,99 +1122,50 @@ void run_recorder(const Options& options)
         subscribers.push_back(std::move(subscriber));
     }
 
-    auto event_subscriber =
-        exec::acquire_subscriber("/event/driving_event", "event_watcher");
-    if (!event_subscriber) {
-        std::fprintf(stderr, "event watcher attach failed\n");
+    recorder.start();
+    std::atomic<unsigned> fired{0};
+
+    // Trigger_sink 使用 main 线程驱动的前台 event loop，不再创建 sink 线程。
+    serve::Event_loop sink_loop{"recorder-trigger-sink",
+                                serve::Event_loop::Mode::FOREGROUND};
+    data::Trigger_sink::Options sink_options;
+    sink_options.address = options.trigger_address;
+    data::Trigger_sink trigger_sink{
+        sink_options, [&](data::Trigger::Ptr trigger) {
+            const std::string name = trigger->name;
+            const bool accepted = recorder.record(std::move(trigger));
+            if (accepted) {
+                ++fired;
+                std::printf("trigger accepted: %s\n", name.c_str());
+            } else {
+                std::fprintf(stderr, "trigger rejected: %s\n", name.c_str());
+            }
+            return accepted;
+        }};
+    if (!trigger_sink.start(sink_loop)) {
+        std::fprintf(stderr, "trigger sink start failed: %s: %s\n",
+                     options.trigger_address.c_str(),
+                     trigger_sink.error().c_str());
+        recorder.stop();
         return;
     }
-    event_subscriber->skip_to_latest();
-    auto* event_reader = event_subscriber->make_reader();
-
-    const std::vector<Trigger_rule> rules = {
-        {"camera_occluded", 2, 2, kCameraTopics},
-        {"aeb_triggered", 5, 3, all_topics()},
-        {"slippery_road", 3, 3, kVehicleTopics},
-        {"driver_takeover", 10, 1, all_topics()},
-    };
-
-    recorder.start();
-    std::atomic<bool> stop{false};
-    std::atomic<unsigned> fired{0};
-    std::thread watcher{[&] {
-        std::unordered_set<std::uint64_t> seen;
-        const auto start = std::chrono::steady_clock::now();
-        const auto fallback_deadline =
-            start + std::chrono::seconds{
-                        std::max(1, options.duration_sec - 3)};
-        bool fallback_recorded = false;
-        while (!stop.load(std::memory_order_acquire)) {
-            if (event_reader) {
-                while (event_reader->try_read()) {
-                    const auto publish_time = event_reader->publish_time_ns();
-                    if (!seen.insert(publish_time).second)
-                        continue;
-                    try {
-                        const auto text = std::string{
-                            static_cast<const char*>(event_reader->payload()),
-                            event_reader->payload_size()};
-                        const auto json = nlohmann::json::parse(text);
-                        const auto name = json.value("name", std::string{});
-                        const auto& timestamp = json["timestamp"];
-                        const auto stamp_ns =
-                            timestamp.value("sec", 0ULL) * 1000000000ULL +
-                            timestamp.value("nsec", 0ULL);
-                        const auto rule = std::find_if(
-                            rules.begin(), rules.end(),
-                            [&name](const Trigger_rule& item) {
-                                return item.event == name;
-                            });
-                        if (rule == rules.end())
-                            continue;
-                        auto trigger = data::Trigger::make_unique(
-                            "event-" + name, "valley-drive",
-                            std::chrono::milliseconds{stamp_ns / 1000000ULL},
-                            rule->before_sec, rule->after_sec);
-                        trigger->description = "driving event " + name;
-                        trigger->topic = rule->topics;
-                        if (recorder.record(std::move(trigger))) {
-                            ++fired;
-                            std::printf("event trigger: %s\n", name.c_str());
-                        } else {
-                            std::fprintf(stderr,
-                                         "event trigger rejected: %s\n",
-                                         name.c_str());
-                        }
-                    } catch (const std::exception&) {
-                    }
-                }
-            }
-            if (!fallback_recorded && fired.load() == 0 &&
-                std::chrono::steady_clock::now() >= fallback_deadline) {
-                const auto stamp_ns = now_ns();
-                auto trigger = data::Trigger::make_unique(
-                    "fallback", "valley-drive",
-                    std::chrono::milliseconds{stamp_ns / 1000000ULL}, 1, 1);
-                trigger->description = "fallback trigger";
-                trigger->topic = kVehicleTopics;
-                fallback_recorded = true;
-                if (recorder.record(std::move(trigger)))
-                    std::printf("fallback trigger recorded\n");
-            }
-            std::this_thread::sleep_for(20ms);
-        }
-    }};
+    std::printf("trigger sink: %s\n", trigger_sink.address().c_str());
 
     const double run_seconds =
         std::max<double>(options.duration_sec + 2.0, 32.0);
-    std::this_thread::sleep_for(
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::duration<double>{run_seconds}));
-    stop.store(true, std::memory_order_release);
-    if (watcher.joinable())
-        watcher.join();
+    const auto deadline =
+        std::chrono::steady_clock::now() +
+        std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>{run_seconds});
+    while (std::chrono::steady_clock::now() < deadline)
+        sink_loop.run_for(std::chrono::milliseconds{50});
+
+    trigger_sink.stop();
+    sink_loop.stop();
     recorder.stop();
 
+    std::printf("recorder incomplete_mcap=%zu\n",
+                recorder.incomplete_mcap_count());
     std::printf("recorder fired=%u\n", fired.load());
     for (const auto& metrics : recorder.metrics()) {
         std::printf(
@@ -1129,6 +1180,41 @@ void run_recorder(const Options& options)
             static_cast<unsigned long long>(metrics.late_triggers));
     }
 }
+
+class Process_heartbeat
+{
+public:
+    explicit Process_heartbeat(const char* name)
+    {
+        const auto period = std::chrono::milliseconds{500};
+        const auto deadline = std::chrono::milliseconds{450};
+        auto stats = exec::acquire_periodic_stats(name, period, deadline);
+        if (!stats)
+            std::fprintf(stderr, "heartbeat: cannot claim %s\n", name);
+        exec::Cyclic_task::Config config;
+        config.name = name;
+        config.period = period;
+        config.deadline = deadline;
+        config.stats_writer = std::move(stats);
+        task_ = std::make_unique<exec::Cyclic_task>(
+            std::move(config), [] {});
+        thread_ = std::thread([this] { task_->run(); });
+    }
+
+    ~Process_heartbeat()
+    {
+        task_->stop();
+        if (thread_.joinable())
+            thread_.join();
+    }
+
+    Process_heartbeat(const Process_heartbeat&) = delete;
+    Process_heartbeat& operator=(const Process_heartbeat&) = delete;
+
+private:
+    std::unique_ptr<exec::Cyclic_task> task_;
+    std::thread thread_;
+};
 
 void run_broker(const Options& options)
 {
@@ -1179,8 +1265,8 @@ void run_broker(const Options& options)
 int main(int argc, char** argv)
 {
     const Options options = parse_args(argc, argv);
-    if (options.role != "broker" && options.role != "publisher" &&
-        options.role != "subscriber" && options.role != "recorder") {
+    if (options.role != "broker" && options.role != "sensor" &&
+        options.role != "processor" && options.role != "recorder") {
         std::fprintf(stderr, "unknown role: %s\n", options.role.c_str());
         return 2;
     }
@@ -1189,14 +1275,14 @@ int main(int argc, char** argv)
     initializer.mode = exec::Model::BROKER;
     initializer.application = options.application;
     initializer.socket_dir = options.socket_dir;
-    if (options.role == "subscriber")
-        initializer.client_name = "realtime";
+    if (options.role == "processor")
+        initializer.client_name = "processor";
     else if (options.role == "recorder")
         initializer.client_name = "recorder";
     else if (options.role == "broker")
         initializer.client_name = "broker";
     else
-        initializer.client_name = "publisher";
+        initializer.client_name = "sensor";
     if (!exec::initialize(initializer)) {
         std::fprintf(stderr,
                      "exec initialize failed: application=%s socket_dir=%s\n",
@@ -1204,10 +1290,14 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    if (options.role == "publisher")
-        run_publisher(options);
-    else if (options.role == "subscriber")
-        run_subscriber(options);
+    std::unique_ptr<Process_heartbeat> heartbeat;
+    if (options.role != "broker")
+        heartbeat = std::make_unique<Process_heartbeat>("process_heartbeat");
+
+    if (options.role == "sensor")
+        run_sensor(options);
+    else if (options.role == "processor")
+        run_processor(options);
     else if (options.role == "broker")
         run_broker(options);
     else

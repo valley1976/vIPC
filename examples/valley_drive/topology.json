@@ -54,5 +54,20 @@
       {"name": "metrics_flush", "affinity": 0, "priority": ""},
       {"name": "watchdog", "affinity": 0, "priority": ""}
     ]
+  }, {
+    "name": "sensor",
+    "cyclic_task": [
+      {"name": "process_heartbeat", "affinity": 0, "priority": ""}
+    ]
+  }, {
+    "name": "processor",
+    "cyclic_task": [
+      {"name": "process_heartbeat", "affinity": 0, "priority": ""}
+    ]
+  }, {
+    "name": "recorder",
+    "cyclic_task": [
+      {"name": "process_heartbeat", "affinity": 0, "priority": ""}
+    ]
   }]
 }
