@@ -131,9 +131,11 @@ _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 查找 SDK 的 `supervisor` / `monitor`，优先从平台运行目录查找示例可执行文件；
 topology、scenario 和录制产物都写到本次运行目录，不会修改 SDK 目录。
 
-`valley_drive` 实现「谷道通勤」场景：200Hz 单车模型驱动 4 路相机、IMU、
-LiDAR、GNSS、Odometry、Chassis；recorder 按四个驾驶事件触发 3 个 MCAP
-bundle。camera / lidar 使用 ROS 2 `RawImage` / `LaserScan`，其余使用
+`valley_drive` 实现「谷道通勤」场景：`sensor` 进程以 200Hz 单车模型驱动
+4 路相机、IMU、LiDAR、GNSS、Odometry、Chassis；`processor` 进程消费数据、
+统计指标并通过 Trigger_client 发送四个驾驶事件；`recorder` 进程用
+Trigger_sink 接收 Trigger 并录制 3 个 MCAP bundle。camera / lidar 使用
+ROS 2 `RawImage` / `LaserScan`，其余使用
 Foxglove JSON schema。详细验收方式和内容校验见
 [examples/valley_drive/README.md](examples/valley_drive/README.md)。
 

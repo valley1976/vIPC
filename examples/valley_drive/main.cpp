@@ -44,6 +44,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -53,6 +54,19 @@ namespace {
 using namespace std::chrono_literals;
 using valley_drive::Ego_sample;
 using valley_drive::Origin;
+
+template <typename Sink, typename Loop, typename = void>
+struct Has_external_loop_start : std::false_type
+{
+};
+
+template <typename Sink, typename Loop>
+struct Has_external_loop_start<
+    Sink, Loop,
+    std::void_t<decltype(std::declval<Sink&>().start(
+        std::declval<Loop&>()))>> : std::true_type
+{
+};
 using valley_drive::Scenario_event;
 
 constexpr double kPi = 3.14159265358979323846;
@@ -1142,12 +1156,23 @@ void run_recorder(const Options& options)
             }
             return accepted;
         }};
-    if (!trigger_sink.start(sink_loop)) {
-        std::fprintf(stderr, "trigger sink start failed: %s: %s\n",
-                     options.trigger_address.c_str(),
-                     trigger_sink.error().c_str());
-        recorder.stop();
-        return;
+    if constexpr (Has_external_loop_start<
+                      data::Trigger_sink, serve::Event_loop>::value) {
+        if (!trigger_sink.start(sink_loop)) {
+            std::fprintf(stderr, "trigger sink start failed: %s: %s\n",
+                         options.trigger_address.c_str(),
+                         trigger_sink.error().c_str());
+            recorder.stop();
+            return;
+        }
+    } else {
+        if (!trigger_sink.start()) {
+            std::fprintf(stderr, "trigger sink start failed: %s: %s\n",
+                         options.trigger_address.c_str(),
+                         trigger_sink.error().c_str());
+            recorder.stop();
+            return;
+        }
     }
     std::printf("trigger sink: %s\n", trigger_sink.address().c_str());
 
@@ -1157,11 +1182,19 @@ void run_recorder(const Options& options)
         std::chrono::steady_clock::now() +
         std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<double>{run_seconds});
-    while (std::chrono::steady_clock::now() < deadline)
-        sink_loop.run_for(std::chrono::milliseconds{50});
+    if constexpr (Has_external_loop_start<
+                      data::Trigger_sink, serve::Event_loop>::value) {
+        while (std::chrono::steady_clock::now() < deadline)
+            (void)sink_loop.run_for(std::chrono::milliseconds{50});
+    } else {
+        std::this_thread::sleep_until(deadline);
+    }
 
     trigger_sink.stop();
-    sink_loop.stop();
+    if constexpr (Has_external_loop_start<
+                      data::Trigger_sink, serve::Event_loop>::value) {
+        sink_loop.stop();
+    }
     recorder.stop();
 
     std::printf("recorder incomplete_mcap=%zu\n",
