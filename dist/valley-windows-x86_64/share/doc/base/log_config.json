@@ -1,7 +1,0 @@
-{
-  "path": "logs",
-  "max_size": 10485760,
-  "max_files": 5,
-  "level": "info",
-  "console": false
-}
