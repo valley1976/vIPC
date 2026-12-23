@@ -1,0 +1,29 @@
+[Unit]
+Description=Valley Supervisor HA Slot (%i)
+Documentation=file:///usr/share/doc/dsh-channel/supervisor_ha_design.md
+After=local-fs.target
+
+[Service]
+Type=notify
+EnvironmentFile=/etc/dsh-channel/%i.env
+ExecStart=/usr/local/bin/supervisor --config /etc/dsh-channel/${DSH_APP}.json
+Restart=always
+RestartSec=1s
+WatchdogSec=5s
+NotifyAccess=main
+TimeoutStopSec=10s
+RuntimeDirectory=dsh-channel
+RuntimeDirectoryPreserve=yes
+StateDirectory=dsh-channel
+StateDirectoryMode=0750
+User=dsh-channel
+Group=dsh-channel
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
