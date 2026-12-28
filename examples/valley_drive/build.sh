@@ -99,12 +99,12 @@ if [[ -x "$exe" ]]; then
     runtime_dir="$root/_runtime/${runtime_os}_${runtime_arch}_${build_type}/valley_drive"
     mkdir -p "$runtime_dir"
     cp "$exe" "$runtime_dir/valley_drive"
-    for name in run_demo.ps1 run_demo.sh topology.json scenario.json verify_mcap.py; do
+    for name in run_demo.ps1 run_demo.sh run_l3.sh topology.json topology_l3.json scenario.json scenario_l3.json verify_mcap.py; do
         if [[ -f "$script_dir/$name" ]]; then
             cp "$script_dir/$name" "$runtime_dir/$name"
         fi
     done
-    chmod +x "$runtime_dir/run_demo.sh" 2>/dev/null || true
+    chmod +x "$runtime_dir/run_demo.sh" "$runtime_dir/run_l3.sh" 2>/dev/null || true
     echo "built: $exe"
     echo "runtime: $runtime_dir"
 else

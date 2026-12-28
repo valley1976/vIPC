@@ -2,8 +2,8 @@
 # Copyright (c) 2026 shangu.
 # Developed with DSH (DeepSeek Harness).
 
-# 谷道通勤 multi-process demo:
-# supervisor / subscriber / recorder / publisher / monitor
+# 谷道通勤 multi-process demo/performance runner:
+# supervisor / broker / sensor / processor / recorder / workbench
 
 set -euo pipefail
 
@@ -20,6 +20,11 @@ is_valley_sdk() {
 
 release_arg="${1:-}"
 duration="${2:-30}"
+mode="${VALLEY_DRIVE_MODE:-demo}"
+if [[ "$mode" != "demo" && "$mode" != "l3" ]]; then
+    echo "unsupported VALLEY_DRIVE_MODE: $mode (expected demo|l3)" >&2
+    exit 2
+fi
 if (( duration < 30 )); then
     echo "duration < 30s; using 30s" >&2
     duration=30
@@ -56,6 +61,7 @@ fi
 
 bin_dir="$release_dir/bin"
 supervisor="$bin_dir/supervisor"
+workbench="$bin_dir/workbench"
 monitor="$bin_dir/monitor"
 if [[ ! -x "$supervisor" ]]; then
     echo "missing supervisor: $supervisor" >&2
@@ -89,13 +95,23 @@ echo "sdk: $release_dir"
 
 export LD_LIBRARY_PATH="$release_dir/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
-run_base="$PWD"
+if [[ "$mode" == "l3" && -z "${VALLEY_DRIVE_RUN_DIR:-}" ]]; then
+    run_base="${HOME}/valley_runs"
+else
+    run_base="${VALLEY_DRIVE_RUN_DIR:-$PWD}"
+fi
+mkdir -p "$run_base"
 run_dir="$run_base/valley_drive_$(date +%Y%m%d_%H%M%S)_$$"
 mkdir -p "$run_dir/conf"
 topology="$run_dir/conf/topology.json"
 scenario="$run_dir/conf/scenario.json"
-install -m 644 "$script_dir/topology.json" "$topology"
-install -m 644 "$script_dir/scenario.json" "$scenario"
+if [[ "$mode" == "l3" ]]; then
+    install -m 644 "$script_dir/topology_l3.json" "$topology"
+    install -m 644 "$script_dir/scenario_l3.json" "$scenario"
+else
+    install -m 644 "$script_dir/topology.json" "$topology"
+    install -m 644 "$script_dir/scenario.json" "$scenario"
+fi
 application="$(sed -n 's/.*"application"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
     "$topology" | head -n 1)"
 if [[ -z "$application" ]]; then
@@ -105,6 +121,7 @@ fi
 scenario="$(cd "$(dirname "$scenario")" && pwd)/$(basename "$scenario")"
 echo "config: $topology"
 echo "scenario: $scenario"
+echo "mode: $mode"
 echo "application: $application"
 
 # A previous abnormal exit can leave active vIPC state; CMake/topology then
@@ -114,7 +131,8 @@ rm -f "/dev/shm/vIPC-chan-${application}" \
       "/dev/shm/sem.vIPC-notify-FAULT" \
       "/dev/shm/valley-metrics-${application}" \
       "/tmp/dsh-channel-1000/${application}/active.json" \
-      "/tmp/vIPC-trigger-${application}.sock" 2>/dev/null || true
+      "/tmp/vIPC-trigger-${application}.sock" \
+      "/tmp/vIPC-recorder-control-${application}.sock" 2>/dev/null || true
 
 pids=()
 cleanup() {
@@ -144,23 +162,23 @@ recorder_duration=$((duration + 2))
 sensor_duration=$((duration + 1))
 broker_duration=$((duration + 4))
 
-# 独立 broker 进程：用于 monitor 的 Broker 行和周期任务指标。
+# 独立 broker 进程：用于 workbench/monitor 的 Broker 行和周期任务指标。
 "$exe" broker --application "$application" --duration "$broker_duration" \
     >"$run_dir/broker.out" 2>"$run_dir/broker.err" &
 pids+=("$!")
 
 "$exe" recorder --application "$application" --duration "$recorder_duration" \
-    --storage "$run_dir" --trigger-address "$trigger_address" \
+    --storage "$run_dir" --trigger-address "$trigger_address" --mode "$mode" \
     >"$run_dir/recorder.out" 2>"$run_dir/recorder.err" &
 role_pids=("$!")
 
 "$exe" processor --application "$application" --duration "$processor_duration" \
-    --trigger-address "$trigger_address" \
+    --trigger-address "$trigger_address" --mode "$mode" \
     >"$run_dir/processor.out" 2>"$run_dir/processor.err" &
 role_pids+=("$!")
 
 "$exe" sensor --application "$application" --duration "$sensor_duration" \
-    --scenario "$scenario" \
+    --scenario "$scenario" --mode "$mode" \
     >"$run_dir/sensor.out" 2>"$run_dir/sensor.err" &
 role_pids+=("$!")
 
@@ -173,14 +191,25 @@ if [[ "$monitor_mode" == "auto" ]]; then
     fi
 fi
 
-if [[ "$monitor_mode" == "1" && -x "$monitor" ]]; then
-    echo "monitor: $monitor (press q to exit)"
-    "$monitor" --application "$application" || true
+ui=""
+if [[ -x "$workbench" ]]; then
+    ui="$workbench"
+elif [[ -x "$monitor" ]]; then
+    ui="$monitor"
+fi
+
+if [[ "$monitor_mode" == "1" && -n "$ui" ]]; then
+    if [[ "$ui" == "$workbench" ]]; then
+        echo "workbench: $ui (F1 Monitoring; q/Ctrl+C quit)"
+    else
+        echo "monitor: $ui (press q to exit)"
+    fi
+    "$ui" --application "$application" || true
 else
     echo "running for $duration seconds; dir=$run_dir"
     wait "${role_pids[@]}" 2>/dev/null || true
-    if [[ -x "$monitor" ]]; then
-        "$monitor" --application "$application" --once || true
+    if [[ -n "$ui" ]]; then
+        "$ui" --application "$application" --once || true
     fi
 fi
 

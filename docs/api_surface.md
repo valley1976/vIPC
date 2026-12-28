@@ -171,7 +171,7 @@ ipc/channel_advanced.h    恢复 + subscriber 观测
 ### 4.3 data metrics
 
 已完成：`recorder_metrics.h` 移到 `valley/data/src/`，不再安装；
-data 测试和 monitor 通过私有 include 读取原始布局。
+data 测试和 workbench 通过私有 include 读取原始布局。
 
 ### 4.4 Broker Notification
 

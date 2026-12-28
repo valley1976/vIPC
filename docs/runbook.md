@@ -1,5 +1,9 @@
 # Valley Windows Release 运行说明
 
+> SDK 1.0.0-rc24 起 `monitor` 已合并到 `workbench`，`supervisor --monitor`
+> 也已移除；本文命令按 `workbench` 更新，详见
+> [workbench_usage.md](workbench_usage.md)。
+
 Linux Release 安装与使用见 [linux_release_usage.md](linux_release_usage.md)。
 
 本文对应：
@@ -14,7 +18,7 @@ out/Windows_x86_64_Release/
 out/Windows_x86_64_Release/
   bin/
     supervisor.exe         控制面进程
-    monitor.exe     终端监控
+    workbench.exe   终端工作台（监控 / 服务 / 拓扑 / 录制 / 回放）
     recorder_demo.exe      MCAP 录制示例
     broker_demo.exe        Broker 客户端示例
     supervisor_demo.exe    Supervisor/Broker 联合示例
@@ -55,7 +59,7 @@ mcap_writer_test.exe
 - Windows 10/11 x64；
 - 安装 MSVC 2022 运行库；
 - 当前终端可以访问 `out/Windows_x86_64_Release/bin`；
-- 若使用 `--monitor`，需要在 TTY 前台运行。
+- 若使用 `workbench` 的 TUI，需要在 TTY 前台运行。
 
 为方便命令，可先进入 Release 目录：
 
@@ -133,18 +137,18 @@ ipc://vIPC-CHN-valley-drive
 
 前台运行时按 `Ctrl+C` 退出。
 
-## 5. 启动 Monitor
+## 5. 启动 Workbench 监控
 
 另开终端：
 
 ```powershell
-.\bin\monitor.exe --application valley-drive
+.\bin\workbench.exe --application valley-drive
 ```
 
 无 TTY 或只需要一次采样：
 
 ```powershell
-.\bin\monitor.exe `
+.\bin\workbench.exe `
   --application valley-drive `
   --once
 ```
@@ -163,24 +167,18 @@ topic /sensor/imu published=1800 rate=30.0/s
 - 采样速率；
 - Broker 上报的 subscriber lag / dropped。
 
-## 6. Supervisor 开发模式
+## 6. Workbench 开发模式
 
 ```powershell
-.\bin\supervisor.exe --config topology.json --monitor
+.\bin\workbench.exe --application valley-drive `
+  --config topology.json
 ```
 
 行为：
 
-- 只在前台 TTY 启用；
-- 自动启动 `monitor`；
-- 可用 `MONITOR_EXE` 指定 monitor 路径：
-
-```powershell
-$env:MONITOR_EXE = "D:\tools\monitor.exe"
-.\bin\supervisor.exe --config topology.json --monitor
-```
-
-Service 模式会拒绝 `--monitor`。
+- 前台 TUI，F1 监控，F2 控制 supervisor，F3 编辑/校验拓扑，F4 录制，
+  F5 回放；
+- `--profile service` 时由 systemd / Windows 服务控制 supervisor。
 
 ## 7. 录制示例
 
@@ -325,12 +323,11 @@ endpoint    = ipc://vIPC-CHN-valley-drive
 - Trigger 是否收到；
 - Recorder 是否在 `stop()` 后关闭文件。
 
-### `--monitor` 没有启动
+### Workbench 没有启动
 
 - 是否在 TTY 前台运行；
-- 是否处于 Windows Service 模式；
-- `MONITOR_EXE` 是否指向可执行文件；
-- `monitor.exe` 是否在 PATH 中。
+- `--application` 是否与 topology 的 `application` 一致；
+- `workbench.exe` 是否在 SDK 的 `bin/` 中并且其 DLL 可加载。
 
 ### 多个 Supervisor 冲突
 

@@ -74,6 +74,7 @@ set(VALLEY_FOXGLOVE_SCHEMA_DIR
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
+  "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RadarScan.json"
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json"
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LocationFix.json"
   "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Odometry.json"
@@ -83,6 +84,8 @@ file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RawImage.json"
      VALLEY_FOXGLOVE_RAW_IMAGE)
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LaserScan.json"
      VALLEY_FOXGLOVE_LASER_SCAN)
+file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/RadarScan.json"
+     VALLEY_FOXGLOVE_RADAR_SCAN)
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/Imu.json"
      VALLEY_FOXGLOVE_IMU)
 file(READ "${VALLEY_FOXGLOVE_SCHEMA_DIR}/LocationFix.json"
@@ -142,4 +145,5 @@ else()
 endif()
 
 install(TARGETS valley_drive RUNTIME DESTINATION bin)
-install(FILES topology.json scenario.json verify_mcap.py DESTINATION conf)
+install(FILES topology.json topology_l3.json scenario.json scenario_l3.json verify_mcap.py DESTINATION conf)
+install(PROGRAMS run_l3.sh DESTINATION conf)

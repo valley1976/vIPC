@@ -14,6 +14,8 @@ inline constexpr std::string_view raw_image = R"FOX_RAW(@VALLEY_FOXGLOVE_RAW_IMA
 
 inline constexpr std::string_view laser_scan = R"FOX_LASER(@VALLEY_FOXGLOVE_LASER_SCAN@)FOX_LASER";
 
+inline constexpr std::string_view radar_scan = R"FOX_RADAR(@VALLEY_FOXGLOVE_RADAR_SCAN@)FOX_RADAR";
+
 inline constexpr std::string_view imu = R"FOX_IMU(@VALLEY_FOXGLOVE_IMU@)FOX_IMU";
 
 inline constexpr std::string_view location_fix = R"FOX_FIX(@VALLEY_FOXGLOVE_LOCATION_FIX@)FOX_FIX";

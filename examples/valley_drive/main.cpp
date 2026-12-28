@@ -12,6 +12,13 @@
 #include "data/trigger.h"
 #include "data/trigger_sink.h"
 
+#if __has_include("data/recorder_control.h")
+#include "data/recorder_control.h"
+#define VALLEY_DRIVE_HAVE_RECORDER_CONTROL 1
+#else
+#define VALLEY_DRIVE_HAVE_RECORDER_CONTROL 0
+#endif
+
 #include "exec/cyclic_task.hpp"
 #include "exec/initializer.h"
 #include "ipc/channel.h"
@@ -37,6 +44,7 @@
 #include <deque>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <nlohmann/json.hpp>
@@ -109,6 +117,123 @@ const std::vector<std::string> kVehicleTopics = {
     "/vehicle/chassis",
 };
 
+enum class Run_mode
+{
+    demo,
+    l3,
+};
+
+const std::vector<std::string> kL3CameraTopics = {
+    "/sensor/camera_front_center", "/sensor/camera_front_left",
+    "/sensor/camera_front_right",  "/sensor/camera_left",
+    "/sensor/camera_right",        "/sensor/camera_rear_left",
+    "/sensor/camera_rear_right",   "/sensor/camera_rear_center",
+};
+
+const std::vector<std::string> kL3LidarTopics = {
+    "/sensor/lidar_front_roof", "/sensor/lidar_rear_roof",
+};
+
+const std::vector<std::string> kL3RadarTopics = {
+    "/sensor/radar_front_long",  "/sensor/radar_front_left",
+    "/sensor/radar_front_right", "/sensor/radar_rear_left",
+    "/sensor/radar_rear_right",
+};
+
+const std::vector<std::string> kL3RecordedTopics = {
+    "/sensor/camera_front_center", "/sensor/camera_front_left",
+    "/sensor/camera_front_right",  "/sensor/camera_left",
+    "/sensor/camera_right",        "/sensor/camera_rear_left",
+    "/sensor/camera_rear_right",   "/sensor/camera_rear_center",
+    "/sensor/lidar_front_roof",    "/sensor/lidar_rear_roof",
+    "/sensor/radar_front_long",    "/sensor/radar_front_left",
+    "/sensor/radar_front_right",   "/sensor/radar_rear_left",
+    "/sensor/radar_rear_right",    "/sensor/imu",
+    "/sensor/gnss",                "/vehicle/ego_state",
+    "/vehicle/chassis",
+};
+
+const std::vector<std::string> kL3Topics = {
+    "/sensor/camera_front_center", "/sensor/camera_front_left",
+    "/sensor/camera_front_right",  "/sensor/camera_left",
+    "/sensor/camera_right",        "/sensor/camera_rear_left",
+    "/sensor/camera_rear_right",   "/sensor/camera_rear_center",
+    "/sensor/lidar_front_roof",    "/sensor/lidar_rear_roof",
+    "/sensor/radar_front_long",    "/sensor/radar_front_left",
+    "/sensor/radar_front_right",   "/sensor/radar_rear_left",
+    "/sensor/radar_rear_right",    "/sensor/imu",
+    "/sensor/gnss",                "/vehicle/ego_state",
+    "/vehicle/chassis",            "/event/driving_event",
+};
+
+struct Run_profile
+{
+    Run_mode mode = Run_mode::demo;
+    const std::vector<std::string>* topics = &kTopics;
+    const std::vector<std::string>* recorded = &kRecordedTopics;
+    const std::vector<std::string>* cameras = &kCameraTopics;
+    const std::vector<std::string>* lidars = nullptr;
+    const std::vector<std::string>* radars = nullptr;
+    const std::vector<std::string>* vehicles = &kVehicleTopics;
+    std::size_t camera_width = kCameraWidth;
+    std::size_t camera_height = kCameraHeight;
+    double camera_hz = 10.0;
+    double lidar_hz = 10.0;
+    double radar_hz = 20.0;
+    double gnss_hz = 5.0;
+    std::size_t lidar_points = 360;
+};
+
+const std::vector<std::string> kDemoLidarTopics = {"/sensor/lidar"};
+
+Run_profile profile_for(Run_mode mode)
+{
+    Run_profile profile;
+    profile.mode = mode;
+    if (mode == Run_mode::l3) {
+        profile.topics = &kL3Topics;
+        profile.recorded = &kL3RecordedTopics;
+        profile.cameras = &kL3CameraTopics;
+        profile.lidars = &kL3LidarTopics;
+        profile.radars = &kL3RadarTopics;
+        profile.camera_width = 1280;
+        profile.camera_height = 720;
+        profile.camera_hz = 15.0;
+        profile.lidar_hz = 10.0;
+        profile.radar_hz = 20.0;
+        profile.gnss_hz = 10.0;
+        profile.lidar_points = 2048;
+    } else {
+        profile.lidars = &kDemoLidarTopics;
+    }
+    return profile;
+}
+
+const std::vector<std::string>& topics_for(Run_mode mode)
+{
+    return *profile_for(mode).topics;
+}
+
+std::string camera_frame_id(const std::string& topic)
+{
+    const auto slash = topic.rfind('/');
+    return slash == std::string::npos ? topic : topic.substr(slash + 1);
+}
+
+std::string lidar_frame_id(const std::string& topic)
+{
+    const auto slash = topic.rfind('/');
+    return slash == std::string::npos ? topic : topic.substr(slash + 1);
+}
+
+std::size_t topic_index(const std::vector<std::string>& topics,
+                        const std::string& name)
+{
+    const auto it = std::find(topics.begin(), topics.end(), name);
+    return it == topics.end() ? topics.size()
+                              : static_cast<std::size_t>(it - topics.begin());
+}
+
 std::uint64_t now_ns()
 {
     return static_cast<std::uint64_t>(
@@ -175,7 +300,7 @@ Topic_schema schema_for(const std::string& topic)
         return json_schema("foxglove.RawImage", foxglove_schemas::raw_image);
 #endif
     }
-    if (topic == "/sensor/lidar") {
+    if (topic.rfind("/sensor/lidar", 0) == 0) {
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
         return ros2_schema(
             foxglove::schemas::ros2::LaserScan::schema(),
@@ -184,6 +309,10 @@ Topic_schema schema_for(const std::string& topic)
         return json_schema("foxglove.LaserScan",
                            foxglove_schemas::laser_scan);
 #endif
+    }
+    if (topic.rfind("/sensor/radar_", 0) == 0) {
+        return json_schema("foxglove.RadarScan",
+                           foxglove_schemas::radar_scan);
     }
     if (topic == "/sensor/imu")
         return json_schema("foxglove.Imu", foxglove_schemas::imu);
@@ -293,6 +422,8 @@ struct Options
     std::string trigger_address =
         "ipc:///tmp/vIPC-trigger-valley-drive.sock";
 #endif
+    std::string control_address;
+    std::string mode = "demo";
     int duration_sec = 30;
 };
 
@@ -305,7 +436,9 @@ void usage(const char* exe)
         "  --duration N         run seconds (default 30)\n"
         "  --scenario FILE      scenario.json path (sensor)\n"
         "  --storage DIR        recorder output directory\n"
-        "  --trigger-address A  trigger sink/client address\n",
+        "  --trigger-address A  trigger sink/client address\n"
+        "  --control-address A  recorder control endpoint (workbench)\n"
+        "  --mode demo|l3       sensor profile (default demo)\n",
         exe);
 }
 
@@ -338,6 +471,10 @@ Options parse_args(int argc, char** argv)
             options.storage = value("--storage");
         else if (arg == "--trigger-address")
             options.trigger_address = value("--trigger-address");
+        else if (arg == "--control-address")
+            options.control_address = value("--control-address");
+        else if (arg == "--mode")
+            options.mode = value("--mode");
         else if (arg == "--help" || arg == "-h") {
             usage(argv[0]);
             std::exit(0);
@@ -346,21 +483,16 @@ Options parse_args(int argc, char** argv)
             std::exit(2);
         }
     }
-    return options;
-}
-
-std::string frame_id_for_camera(std::size_t index)
-{
-    switch (index) {
-    case 0:
-        return "camera_front";
-    case 1:
-        return "camera_near";
-    case 2:
-        return "camera_left";
-    default:
-        return "camera_right";
+    if (options.control_address.empty()) {
+#ifdef _WIN32
+        options.control_address =
+            "ipc://vIPC-recorder-control-" + options.application;
+#else
+        options.control_address =
+            "ipc:///tmp/vIPC-recorder-control-" + options.application + ".sock";
+#endif
     }
+    return options;
 }
 
 foxglove::Quaternion yaw_quaternion(double yaw)
@@ -373,53 +505,106 @@ foxglove::Quaternion yaw_quaternion(double yaw)
     return quaternion;
 }
 
-foxglove::RawImage make_image(const Ego_sample& sample, std::size_t camera,
-                              std::mt19937& generator)
+struct Image_base
 {
-    foxglove::RawImage image;
-    image.timestamp = timestamp_from_ns(jittered_stamp_from(
-        grid_stamp(sample, 10.0), generator, 1.5));
-    image.frame_id = frame_id_for_camera(camera);
-    image.width = static_cast<std::uint32_t>(kCameraWidth);
-    image.height = static_cast<std::uint32_t>(kCameraHeight);
-    image.encoding = "mono8";
-    image.step = static_cast<std::uint32_t>(kCameraWidth);
-    image.data.resize(kCameraWidth * kCameraHeight);
+    std::size_t width = 0;
+    std::size_t height = 0;
+    std::vector<std::uint8_t> data;
+};
 
+std::vector<std::uint8_t> make_image_data(const Ego_sample& sample,
+                                          std::size_t width,
+                                          std::size_t height,
+                                          std::uint64_t frame_key)
+{
+    std::vector<std::uint8_t> data(width * height);
     const double exposure = std::clamp(sample.lux / 12000.0, 0.0, 1.0);
     const double base = sample.lux < 300.0
                             ? 0.08
                             : 0.35 + 0.65 * exposure;
-    const bool occluded = camera == 0 && sample.camera_front_occluded;
     const int stripe_period =
         std::max(2, static_cast<int>(42.0 / (1.0 + sample.v * 0.08)));
     const std::uint32_t frame_seed =
-        static_cast<std::uint32_t>(sample.t * 1000.0);
+        static_cast<std::uint32_t>(frame_key * 2654435761u);
 
-    for (std::size_t y = 0; y < kCameraHeight; ++y) {
-        for (std::size_t x = 0; x < kCameraWidth; ++x) {
-            double value = 0.0;
-            if (!occluded) {
-                const int stripe =
-                    static_cast<int>((x + y * 3 + frame_seed) %
-                                     stripe_period);
-                const double stripe_value =
-                    static_cast<double>(stripe) / stripe_period - 0.5;
-                std::uint32_t hash =
-                    static_cast<std::uint32_t>(x) * 374761393u +
-                    static_cast<std::uint32_t>(y) * 668265263u +
-                    frame_seed * 2246822519u;
-                hash = (hash ^ (hash >> 13)) * 1274126177u;
-                const double noise =
-                    static_cast<double>((hash >> 24) & 0xff) / 255.0 - 0.5;
-                value = base * (0.90 + 0.10 * stripe_value) +
-                        noise * (1.0 - base) * 0.25;
-            }
-            const double gamma = std::clamp(value, 0.0, 1.0);
-            image.data[y * kCameraWidth + x] =
-                static_cast<std::uint8_t>(std::lround(gamma * 255.0));
+    for (std::size_t y = 0; y < height; ++y) {
+        for (std::size_t x = 0; x < width; ++x) {
+            const int stripe = static_cast<int>(
+                (x + y * 3 + frame_seed) % stripe_period);
+            const double stripe_value =
+                static_cast<double>(stripe) / stripe_period - 0.5;
+            std::uint32_t hash =
+                static_cast<std::uint32_t>(x) * 374761393u +
+                static_cast<std::uint32_t>(y) * 668265263u +
+                frame_seed * 2246822519u;
+            hash = (hash ^ (hash >> 13)) * 1274126177u;
+            const double noise =
+                static_cast<double>((hash >> 24) & 0xff) / 255.0 - 0.5;
+            const double value =
+                base * (0.90 + 0.10 * stripe_value) +
+                noise * (1.0 - base) * 0.25;
+            data[y * width + x] = static_cast<std::uint8_t>(
+                std::lround(std::clamp(value, 0.0, 1.0) * 255.0));
         }
     }
+    return data;
+}
+
+class Camera_frame_cache
+{
+public:
+    std::shared_ptr<const Image_base> get(const Ego_sample& sample,
+                                          std::size_t width,
+                                          std::size_t height,
+                                          double camera_hz)
+    {
+        const auto key = static_cast<std::uint64_t>(
+            std::llround(sample.t * camera_hz));
+        const std::lock_guard<std::mutex> lock{mutex_};
+        const auto found = frames_.find(key);
+        if (found != frames_.end())
+            return found->second;
+
+        auto frame = std::make_shared<Image_base>();
+        frame->width = width;
+        frame->height = height;
+        frame->data = make_image_data(sample, width, height, key);
+
+        const auto inserted = frames_.emplace(key, std::move(frame));
+        while (frames_.size() > 8)
+            frames_.erase(frames_.begin());
+        return inserted.first->second;
+    }
+
+private:
+    std::mutex mutex_;
+    std::map<std::uint64_t, std::shared_ptr<const Image_base>> frames_;
+};
+
+foxglove::RawImage make_image(const Ego_sample& sample,
+                              const std::string& frame_id,
+                              std::size_t width, std::size_t height,
+                              bool occluded, double camera_hz,
+                              std::mt19937& generator,
+                              const std::shared_ptr<const Image_base>& base)
+{
+    foxglove::RawImage image;
+    image.timestamp = timestamp_from_ns(jittered_stamp_from(
+        grid_stamp(sample, camera_hz), generator, 1.5));
+    image.frame_id = frame_id;
+    image.width = static_cast<std::uint32_t>(width);
+    image.height = static_cast<std::uint32_t>(height);
+    image.encoding = "mono8";
+    image.step = static_cast<std::uint32_t>(width);
+    if (base && base->width == width && base->height == height) {
+        image.data = base->data;
+    } else {
+        image.data = make_image_data(sample, width, height,
+                                     static_cast<std::uint64_t>(
+                                         std::llround(sample.t * camera_hz)));
+    }
+    if (occluded)
+        std::fill(image.data.begin(), image.data.end(), 0);
     return image;
 }
 
@@ -516,13 +701,15 @@ double ray_box_range(double angle, double lead_distance)
     return tmin <= tmax ? tmin : std::numeric_limits<double>::infinity();
 }
 
-foxglove::LaserScan make_scan(const Ego_sample& sample, std::mt19937& generator)
+foxglove::LaserScan make_scan(const Ego_sample& sample,
+                              const std::string& frame_id,
+                              std::size_t points,
+                              std::mt19937& generator)
 {
-    constexpr std::size_t points = 360;
     foxglove::LaserScan scan;
     scan.timestamp = timestamp_from_ns(jittered_stamp_from(
         grid_stamp(sample, 10.0), generator, 0.5));
-    scan.frame_id = "lidar";
+    scan.frame_id = frame_id;
     scan.start_angle = -kPi;
     scan.end_angle = kPi;
     scan.ranges.assign(points, 0.0);
@@ -547,6 +734,32 @@ foxglove::LaserScan make_scan(const Ego_sample& sample, std::mt19937& generator)
             std::isfinite(range) && range > 0.0
                 ? std::exp(-range / 35.0)
                 : kNoReturn;
+    }
+    return scan;
+}
+
+foxglove::RadarScan make_radar(const Ego_sample& sample,
+                               const std::string& frame_id,
+                               std::mt19937& generator, std::size_t index)
+{
+    foxglove::RadarScan scan;
+    scan.timestamp = timestamp_from_ns(jittered_stamp_from(
+        grid_stamp(sample, 20.0), generator, 0.3));
+    scan.frame_id = frame_id;
+    std::uniform_real_distribution<double> noise{0.0, 0.15};
+    const bool front = frame_id.find("front") != std::string::npos;
+    for (std::size_t i = 0; i < 64; ++i) {
+        const double lateral =
+            (static_cast<double>(i) / 63.0 - 0.5) * 8.0;
+        foxglove::Radar_point point;
+        point.position.x = front ? sample.lead_distance
+                                 : -std::max(4.0, sample.lead_distance);
+        point.position.y = lateral + noise(generator);
+        point.position.z = 0.4 + 0.1 * static_cast<double>(index);
+        point.velocity.x = sample.v;
+        point.velocity.y = sample.yaw_rate * point.position.x;
+        point.rcs = 8.0 + 4.0 * std::sin(sample.t + lateral);
+        scan.points.push_back(point);
     }
     return scan;
 }
@@ -658,16 +871,22 @@ foxglove::Log make_log(const Scenario_event& event)
 
 void run_sensor(const Options& options)
 {
+    const Run_mode mode =
+        options.mode == "l3" ? Run_mode::l3 : Run_mode::demo;
     const auto scenario = valley_drive::Scenario::load(options.scenario);
+    const Run_profile profile = profile_for(mode);
+    const auto& topics = *profile.topics;
     std::vector<std::shared_ptr<exec::Publisher>> publishers;
-    publishers.reserve(kTopics.size());
-    for (const auto& topic : kTopics) {
+    std::map<std::string, std::shared_ptr<exec::Publisher>> by_topic;
+    publishers.reserve(topics.size());
+    for (const auto& topic : topics) {
         auto publisher = exec::acquire_publisher(topic);
         if (!publisher) {
             std::fprintf(stderr, "publisher attach failed: %s\n",
                          topic.c_str());
             return;
         }
+        by_topic.emplace(topic, publisher);
         publishers.push_back(std::move(publisher));
     }
 
@@ -677,8 +896,9 @@ void run_sensor(const Options& options)
 
     std::atomic<bool> stop{false};
     std::vector<std::thread> threads;
+    Camera_frame_cache camera_cache;
 
-    auto event_publisher = publishers.back();
+    auto event_publisher = by_topic.at("/event/driving_event");
     valley_drive::Ego_model model{
         scenario, [event_publisher](const valley_drive::Scenario_event& event) {
             const auto log = make_log(event);
@@ -692,73 +912,114 @@ void run_sensor(const Options& options)
     std::this_thread::sleep_for(500ms);
     model.start();
 
-    for (std::size_t i = 0; i < 4; ++i) {
-        threads.emplace_back([&, i] {
+    for (std::size_t i = 0; i < profile.cameras->size(); ++i) {
+        const std::string topic = (*profile.cameras)[i];
+        const std::string frame_id = camera_frame_id(topic);
+        auto publisher = by_topic.at(topic);
+        threads.emplace_back([&, i, topic, frame_id, publisher] {
             std::mt19937 generator{static_cast<std::uint32_t>(i + 11)};
-            run_periodic(10.0, stop, [&] {
+            run_periodic(profile.camera_hz, stop, [&] {
                 const auto sample = model.snapshot();
-                auto image = make_image(sample, i, generator);
                 const bool occluded =
                     i == 0 && sample.camera_front_occluded;
                 std::uniform_real_distribution<double> drop{0.0, 1.0};
                 if (!occluded && drop(generator) < 0.01)
                     return;
+                const auto base = camera_cache.get(
+                    sample, profile.camera_width, profile.camera_height,
+                    profile.camera_hz);
+                auto image = make_image(
+                    sample, frame_id, profile.camera_width,
+                    profile.camera_height, occluded, profile.camera_hz,
+                    generator, base);
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
-                (void)publish_cdr(*publishers[i], to_ros2(image));
+                (void)publish_cdr(*publisher, to_ros2(image));
 #else
-                (void)publish_json(*publishers[i],
-                                   foxglove::to_json(image));
+                (void)publish_json(*publisher, foxglove::to_json(image));
 #endif
             });
         });
     }
 
-    threads.emplace_back([&] {
+    auto imu_publisher = by_topic.at("/sensor/imu");
+    threads.emplace_back([&, imu_publisher] {
         std::mt19937 generator{37};
         double bias = 0.0;
         run_periodic(200, stop, [&] {
             const auto sample = model.snapshot();
             const auto imu = make_imu(sample, generator, bias);
-            (void)publish_json(*publishers[4], foxglove::to_json(imu));
+            (void)publish_json(*imu_publisher, foxglove::to_json(imu));
         });
     });
 
-    threads.emplace_back([&] {
-        std::mt19937 generator{53};
-        run_periodic(10, stop, [&] {
-            const auto sample = model.snapshot();
-            const auto scan = make_scan(sample, generator);
+    if (profile.lidars != nullptr) {
+        for (std::size_t i = 0; i < profile.lidars->size(); ++i) {
+            const std::string topic = (*profile.lidars)[i];
+            const std::string frame_id = lidar_frame_id(topic);
+            auto publisher = by_topic.at(topic);
+            threads.emplace_back([&, i, frame_id, publisher] {
+                std::mt19937 generator{
+                    static_cast<std::uint32_t>(53 + i)};
+                run_periodic(profile.lidar_hz, stop, [&] {
+                    const auto sample = model.snapshot();
+                    const auto scan = make_scan(
+                        sample, frame_id, profile.lidar_points, generator);
 #ifdef VALLEY_DRIVE_HAVE_FOXGLOVE_MESSAGES
-            (void)publish_cdr(*publishers[5], to_ros2(scan));
+                    (void)publish_cdr(*publisher, to_ros2(scan));
 #else
-            (void)publish_json(*publishers[5], foxglove::to_json(scan));
+                    (void)publish_json(*publisher,
+                                       foxglove::to_json(scan));
 #endif
-        });
-    });
+                });
+            });
+        }
+    }
 
-    threads.emplace_back([&] {
+    if (profile.radars != nullptr) {
+        for (std::size_t i = 0; i < profile.radars->size(); ++i) {
+            const std::string topic = (*profile.radars)[i];
+            const std::string frame_id = camera_frame_id(topic);
+            auto publisher = by_topic.at(topic);
+            threads.emplace_back([&, i, frame_id, publisher] {
+                std::mt19937 generator{
+                    static_cast<std::uint32_t>(101 + i)};
+                run_periodic(profile.radar_hz, stop, [&] {
+                    const auto sample = model.snapshot();
+                    const auto scan =
+                        make_radar(sample, frame_id, generator, i);
+                    (void)publish_json(*publisher,
+                                       foxglove::to_json(scan));
+                });
+            });
+        }
+    }
+
+    auto gnss_publisher = by_topic.at("/sensor/gnss");
+    threads.emplace_back([&, gnss_publisher] {
         std::mt19937 generator{71};
         foxglove::LocationFix last_fix;
         last_fix.latitude = scenario.origin.latitude;
         last_fix.longitude = scenario.origin.longitude;
         last_fix.altitude = scenario.origin.altitude;
-        run_periodic(5, stop, [&] {
+        run_periodic(profile.gnss_hz, stop, [&] {
             const auto sample = model.snapshot();
             const auto fix =
                 make_gnss(sample, scenario.origin, last_fix, generator);
-            (void)publish_json(*publishers[6], foxglove::to_json(fix));
+            (void)publish_json(*gnss_publisher, foxglove::to_json(fix));
         });
     });
 
-    threads.emplace_back([&] {
+    auto ego_publisher = by_topic.at("/vehicle/ego_state");
+    threads.emplace_back([&, ego_publisher] {
         run_periodic(100, stop, [&] {
             const auto sample = model.snapshot();
-            (void)publish_json(*publishers[7],
+            (void)publish_json(*ego_publisher,
                                foxglove::to_json(make_odometry(sample)));
         });
     });
 
-    threads.emplace_back([&] {
+    auto chassis_publisher = by_topic.at("/vehicle/chassis");
+    threads.emplace_back([&, chassis_publisher] {
         double last_steer = 0.0;
         std::uint64_t last_stamp = 0;
         run_periodic(50, stop, [&] {
@@ -771,9 +1032,11 @@ void run_sensor(const Options& options)
             }
             last_steer = sample.steer;
             last_stamp = sample.stamp_ns;
-            (void)publish_json(*publishers[8], foxglove::to_json(joint));
+            (void)publish_json(*chassis_publisher,
+                               foxglove::to_json(joint));
         });
     });
+
     const double run_seconds =
         std::max<double>(options.duration_sec, scenario.duration + 1.0);
     std::this_thread::sleep_for(
@@ -784,6 +1047,7 @@ void run_sensor(const Options& options)
         thread.join();
     model.stop();
 }
+
 
 struct Topic_stats
 {
@@ -913,20 +1177,28 @@ std::vector<std::string> all_topics()
     return kRecordedTopics;
 }
 
-const std::vector<Trigger_rule>& trigger_rules()
+const std::vector<Trigger_rule>& trigger_rules(Run_mode mode)
 {
-    static const std::vector<Trigger_rule> rules = {
+    static const std::vector<Trigger_rule> demo_rules = {
         {"camera_occluded", 2, 2, kCameraTopics},
         {"aeb_triggered", 5, 3, all_topics()},
         {"slippery_road", 3, 3, kVehicleTopics},
         {"driver_takeover", 10, 1, all_topics()},
     };
-    return rules;
+    static const std::vector<Trigger_rule> l3_rules = {
+        {"camera_occluded", 2, 2, kL3CameraTopics},
+        {"aeb_triggered", 3, 2, kL3RecordedTopics},
+        {"slippery_road", 2, 2, kVehicleTopics},
+        {"driver_takeover", 3, 1, kL3RecordedTopics},
+        {"sensor_degraded", 1, 1, kL3RecordedTopics},
+        {"redundancy_switch", 2, 2, kL3RecordedTopics},
+    };
+    return mode == Run_mode::l3 ? l3_rules : demo_rules;
 }
 
 void run_trigger_watcher(exec::Subscriber& event_subscriber,
                          data::Trigger_client& trigger_client,
-                         const std::atomic<bool>& stop)
+                         const std::atomic<bool>& stop, Run_mode mode)
 {
     auto* reader = event_subscriber.make_reader();
     if (!reader) {
@@ -947,7 +1219,7 @@ void run_trigger_watcher(exec::Subscriber& event_subscriber,
                 const auto stamp_ns =
                     timestamp.value("sec", 0ULL) * 1000000000ULL +
                     timestamp.value("nsec", 0ULL);
-                const auto& rules = trigger_rules();
+                const auto& rules = trigger_rules(mode);
                 const auto rule = std::find_if(
                     rules.begin(), rules.end(),
                     [&name](const Trigger_rule& item) {
@@ -976,19 +1248,22 @@ void run_trigger_watcher(exec::Subscriber& event_subscriber,
 
 void run_processor(const Options& options)
 {
+    const Run_mode mode =
+        options.mode == "l3" ? Run_mode::l3 : Run_mode::demo;
+    const auto& topics = topics_for(mode);
     const auto attach_ns = now_ns();
     std::vector<std::unique_ptr<exec::Subscriber>> subscribers;
-    std::vector<Topic_stats> stats(kTopics.size());
+    std::vector<Topic_stats> stats(topics.size());
     std::atomic<bool> stop{false};
 
-    for (std::size_t i = 0; i < kTopics.size(); ++i) {
-        auto subscriber = exec::acquire_subscriber(kTopics[i], "realtime");
+    for (std::size_t i = 0; i < topics.size(); ++i) {
+        auto subscriber = exec::acquire_subscriber(topics[i], "realtime");
         if (!subscriber) {
             std::fprintf(stderr, "subscriber attach failed: %s\n",
-                         kTopics[i].c_str());
+                         topics[i].c_str());
             return;
         }
-        stats[i].topic = kTopics[i];
+        stats[i].topic = topics[i];
         subscribers.push_back(std::move(subscriber));
     }
 
@@ -1012,7 +1287,8 @@ void run_processor(const Options& options)
     std::thread trigger_thread;
     if (event_subscriber) {
         trigger_thread = std::thread([&] {
-            run_trigger_watcher(*event_subscriber, trigger_client, stop);
+            run_trigger_watcher(*event_subscriber, trigger_client, stop,
+                                mode);
         });
     }
 
@@ -1047,46 +1323,101 @@ void run_processor(const Options& options)
             static_cast<double>(percentile(item.latency_ns, 0.99)) / 1e6);
     }
 
-    const auto& front = stats[0];
-    const auto& imu = stats[4];
-    const auto& lidar = stats[5];
-    std::printf(
-        "skew cam-imu=%.3fms lidar-imu=%.3fms cam-lidar=%.3fms\n",
-        median_nearest_skew(front.timestamps, imu.timestamps),
-        median_nearest_skew(lidar.timestamps, imu.timestamps),
-        median_nearest_skew(front.timestamps, lidar.timestamps));
+    const auto front_index = topic_index(
+        topics, mode == Run_mode::l3 ? "/sensor/camera_front_center"
+                                     : "/sensor/camera_front");
+    const auto imu_index = topic_index(topics, "/sensor/imu");
+    const auto lidar_index = topic_index(
+        topics, mode == Run_mode::l3 ? "/sensor/lidar_front_roof"
+                                     : "/sensor/lidar");
+    if (front_index < stats.size() && imu_index < stats.size() &&
+        lidar_index < stats.size()) {
+        const auto& front = stats[front_index];
+        const auto& imu = stats[imu_index];
+        const auto& lidar = stats[lidar_index];
+        std::printf(
+            "skew cam-imu=%.3fms lidar-imu=%.3fms cam-lidar=%.3fms\n",
+            median_nearest_skew(front.timestamps, imu.timestamps),
+            median_nearest_skew(lidar.timestamps, imu.timestamps),
+            median_nearest_skew(front.timestamps, lidar.timestamps));
+    }
 }
 
 void run_recorder(const Options& options)
 {
+    const Run_mode mode =
+        options.mode == "l3" ? Run_mode::l3 : Run_mode::demo;
+    const Run_profile profile = profile_for(mode);
+    const auto& recorded = *profile.recorded;
     data::Recorder_config config;
     config.name = "valley-drive";
 
-    data::Bundle_config camera_bundle;
-    camera_bundle.name = "camera";
-    camera_bundle.topics = kCameraTopics;
-    camera_bundle.max_file_size = 256 * 1024 * 1024;
-    camera_bundle.max_queue_bytes = 256 * 1024 * 1024;
-    camera_bundle.write_mode = data::Write_mode::ASYNC;
-    camera_bundle.thread_lane = "camera";
+    std::vector<data::Bundle_config> bundles;
+    if (mode == Run_mode::l3) {
+        data::Bundle_config camera_bundle;
+        camera_bundle.name = "camera";
+        camera_bundle.topics = kL3CameraTopics;
+        camera_bundle.max_file_size = 512 * 1024 * 1024;
+        camera_bundle.max_queue_bytes = 512 * 1024 * 1024;
+        camera_bundle.write_mode = data::Write_mode::ASYNC;
+        camera_bundle.thread_lane = "camera";
+        bundles.push_back(camera_bundle);
 
-    data::Bundle_config lidar_bundle;
-    lidar_bundle.name = "lidar";
-    lidar_bundle.topics = {"/sensor/lidar"};
-    lidar_bundle.max_file_size = 64 * 1024 * 1024;
-    lidar_bundle.max_queue_bytes = 64 * 1024 * 1024;
-    lidar_bundle.write_mode = data::Write_mode::ASYNC;
-    lidar_bundle.thread_lane = "sensors";
+        data::Bundle_config lidar_bundle;
+        lidar_bundle.name = "lidar";
+        lidar_bundle.topics = kL3LidarTopics;
+        lidar_bundle.max_file_size = 128 * 1024 * 1024;
+        lidar_bundle.max_queue_bytes = 64 * 1024 * 1024;
+        lidar_bundle.write_mode = data::Write_mode::ASYNC;
+        lidar_bundle.thread_lane = "lidar";
+        bundles.push_back(lidar_bundle);
 
-    data::Bundle_config vehicle_bundle;
-    vehicle_bundle.name = "vehicle";
-    vehicle_bundle.topics = kVehicleTopics;
-    vehicle_bundle.max_file_size = 128 * 1024 * 1024;
-    vehicle_bundle.max_queue_bytes = 128 * 1024 * 1024;
-    vehicle_bundle.write_mode = data::Write_mode::ASYNC;
-    vehicle_bundle.thread_lane = "sensors";
+        data::Bundle_config radar_bundle;
+        radar_bundle.name = "radar";
+        radar_bundle.topics = kL3RadarTopics;
+        radar_bundle.max_file_size = 64 * 1024 * 1024;
+        radar_bundle.max_queue_bytes = 32 * 1024 * 1024;
+        radar_bundle.write_mode = data::Write_mode::ASYNC;
+        radar_bundle.thread_lane = "radar";
+        bundles.push_back(radar_bundle);
 
-    config.bundles = {camera_bundle, lidar_bundle, vehicle_bundle};
+        data::Bundle_config vehicle_bundle;
+        vehicle_bundle.name = "vehicle";
+        vehicle_bundle.topics = kVehicleTopics;
+        vehicle_bundle.max_file_size = 128 * 1024 * 1024;
+        vehicle_bundle.max_queue_bytes = 64 * 1024 * 1024;
+        vehicle_bundle.write_mode = data::Write_mode::ASYNC;
+        vehicle_bundle.thread_lane = "vehicle";
+        bundles.push_back(vehicle_bundle);
+    } else {
+        data::Bundle_config camera_bundle;
+        camera_bundle.name = "camera";
+        camera_bundle.topics = kCameraTopics;
+        camera_bundle.max_file_size = 256 * 1024 * 1024;
+        camera_bundle.max_queue_bytes = 256 * 1024 * 1024;
+        camera_bundle.write_mode = data::Write_mode::ASYNC;
+        camera_bundle.thread_lane = "camera";
+        bundles.push_back(camera_bundle);
+
+        data::Bundle_config lidar_bundle;
+        lidar_bundle.name = "lidar";
+        lidar_bundle.topics = {"/sensor/lidar"};
+        lidar_bundle.max_file_size = 64 * 1024 * 1024;
+        lidar_bundle.max_queue_bytes = 64 * 1024 * 1024;
+        lidar_bundle.write_mode = data::Write_mode::ASYNC;
+        lidar_bundle.thread_lane = "sensors";
+        bundles.push_back(lidar_bundle);
+
+        data::Bundle_config vehicle_bundle;
+        vehicle_bundle.name = "vehicle";
+        vehicle_bundle.topics = kVehicleTopics;
+        vehicle_bundle.max_file_size = 128 * 1024 * 1024;
+        vehicle_bundle.max_queue_bytes = 128 * 1024 * 1024;
+        vehicle_bundle.write_mode = data::Write_mode::ASYNC;
+        vehicle_bundle.thread_lane = "sensors";
+        bundles.push_back(vehicle_bundle);
+    }
+    config.bundles = std::move(bundles);
 
     data::Recorder_options recorder_options;
     recorder_options.storage_directory = options.storage;
@@ -1113,7 +1444,7 @@ void run_recorder(const Options& options)
     }
 
     std::vector<std::unique_ptr<exec::Subscriber>> subscribers;
-    for (const auto& topic : kRecordedTopics) {
+    for (const auto& topic : recorded) {
         auto subscriber = exec::acquire_subscriber(topic, "recorder");
         if (!subscriber) {
             std::fprintf(stderr, "recorder attach failed: %s\n",
@@ -1137,6 +1468,7 @@ void run_recorder(const Options& options)
     }
 
     recorder.start();
+    std::atomic<bool> recording_running{true};
     std::atomic<unsigned> fired{0};
 
     // Trigger_sink 使用 main 线程驱动的前台 event loop，不再创建 sink 线程。
@@ -1176,6 +1508,68 @@ void run_recorder(const Options& options)
     }
     std::printf("trigger sink: %s\n", trigger_sink.address().c_str());
 
+#if VALLEY_DRIVE_HAVE_RECORDER_CONTROL
+    std::unique_ptr<data::Recorder_control_server> control_server;
+    if (!options.control_address.empty()) {
+        data::Recorder_control_server::Handlers handlers;
+        handlers.list = [&] {
+            data::Recorder_control_status status;
+            status.name = config.name;
+            status.running = recording_running.load(std::memory_order_acquire);
+            status.failed = recorder.failed();
+            status.error = recorder.error();
+            status.metrics = recorder.metrics();
+            std::vector<data::Recorder_control_status> statuses;
+            statuses.push_back(std::move(status));
+            return statuses;
+        };
+        handlers.start = [&](const std::string& name, std::string& error) {
+            if (name != config.name) {
+                error = "unknown recorder: " + name;
+                return false;
+            }
+            if (recording_running.load(std::memory_order_acquire))
+                return true;
+            recorder.start();
+            if (recorder.failed()) {
+                error = recorder.error();
+                return false;
+            }
+            recording_running.store(true, std::memory_order_release);
+            return true;
+        };
+        handlers.stop = [&](const std::string& name, std::string& error) {
+            if (name != config.name) {
+                error = "unknown recorder: " + name;
+                return false;
+            }
+            if (!recording_running.exchange(false,
+                                             std::memory_order_acq_rel))
+                return true;
+            recorder.stop();
+            if (recorder.failed()) {
+                error = recorder.error();
+                return false;
+            }
+            return true;
+        };
+        data::Recorder_control_server::Options control_options;
+        control_options.address = options.control_address;
+        control_server = std::make_unique<data::Recorder_control_server>(
+            std::move(control_options), std::move(handlers));
+        if (!control_server->start(sink_loop)) {
+            std::fprintf(stderr,
+                         "recorder control start failed: %s: %s\n",
+                         options.control_address.c_str(),
+                         control_server->error().c_str());
+            control_server.reset();
+        } else {
+            std::printf("recorder control: %s\n",
+                        control_server->address().c_str());
+        }
+    }
+#endif
+
     const double run_seconds =
         std::max<double>(options.duration_sec + 2.0, 32.0);
     const auto deadline =
@@ -1190,6 +1584,10 @@ void run_recorder(const Options& options)
         std::this_thread::sleep_until(deadline);
     }
 
+#if VALLEY_DRIVE_HAVE_RECORDER_CONTROL
+    if (control_server)
+        control_server->stop();
+#endif
     trigger_sink.stop();
     if constexpr (Has_external_loop_start<
                       data::Trigger_sink, serve::Event_loop>::value) {
@@ -1298,6 +1696,10 @@ void run_broker(const Options& options)
 int main(int argc, char** argv)
 {
     const Options options = parse_args(argc, argv);
+    if (options.mode != "demo" && options.mode != "l3") {
+        std::fprintf(stderr, "unknown mode: %s\n", options.mode.c_str());
+        return 2;
+    }
     if (options.role != "broker" && options.role != "sensor" &&
         options.role != "processor" && options.role != "recorder") {
         std::fprintf(stderr, "unknown role: %s\n", options.role.c_str());
@@ -1335,5 +1737,9 @@ int main(int argc, char** argv)
         run_broker(options);
     else
         run_recorder(options);
+    heartbeat.reset();
+#if VALLEY_DRIVE_HAVE_RECORDER_CONTROL
+    exec::shutdown();
+#endif
     return 0;
 }

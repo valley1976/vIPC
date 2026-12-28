@@ -1,5 +1,8 @@
 # Linux Release 安装与使用
 
+> SDK 1.0.0-rc24 起 `monitor` 已合并到 `workbench`；本文命令按
+> `workbench` 更新，详见 [workbench_usage.md](workbench_usage.md)。
+
 ## 1. 安装位置
 
 ```text
@@ -27,10 +30,10 @@ out/Linux_x86_64_Release/
 ./out/Linux_x86_64_Release/bin/supervisor --config topology.json
 ```
 
-带 monitor：
+同时在另一个终端启动 workbench：
 
 ```bash
-./out/Linux_x86_64_Release/bin/supervisor --config topology.json --monitor
+./out/Linux_x86_64_Release/bin/workbench --application valley-demo
 ```
 
 Linux IPC 地址示例：
@@ -39,20 +42,21 @@ Linux IPC 地址示例：
 ipc:///tmp/vIPC-CHN-<application>.sock
 ```
 
-## 3. Monitor
+## 3. Workbench 监控
 
 ```bash
-./out/Linux_x86_64_Release/bin/monitor --application valley-demo
+./out/Linux_x86_64_Release/bin/workbench --application valley-demo
 ```
 
 一次性输出：
 
 ```bash
-./out/Linux_x86_64_Release/bin/monitor --application valley-demo \
+./out/Linux_x86_64_Release/bin/workbench --application valley-demo \
   --once
 ```
 
-Monitor 直接读取：
+加 `--config topology.json` 后可在同一个 TUI 中控制 supervisor、编辑拓扑、
+录制和回放。Workbench 直接读取：
 
 ```text
 dsh-metrics-<application>/channel_registry
@@ -70,7 +74,8 @@ valley/data/examples/multi_topic_demo/run_demo.sh \
   out/Linux_x86_64_Release 70
 ```
 
-无界面环境也使用同一个脚本；Linux 脚本不启动 FTXUI monitor。
+无界面环境也使用同一个脚本；Linux 脚本不自动启动工作台 UI，
+运行期间可另开 workbench 监控。
 
 `recording_demo`：
 
@@ -161,7 +166,7 @@ FORMAT_VERSION 7
 supervisor
 broker
 recorder
-monitor
+workbench
 ```
 
 旧共享内存需要重新创建。

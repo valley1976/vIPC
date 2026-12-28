@@ -83,6 +83,21 @@ inline nlohmann::json to_json(const LaserScan& message)
     };
 }
 
+inline nlohmann::json to_json(const RadarScan& message)
+{
+    nlohmann::json points = nlohmann::json::array();
+    for (const auto& point : message.points) {
+        points.push_back({{"position", to_json(point.position)},
+                          {"velocity", to_json(point.velocity)},
+                          {"rcs", point.rcs}});
+    }
+    return nlohmann::json{
+        {"timestamp", to_json(message.timestamp)},
+        {"frame_id", message.frame_id},
+        {"points", std::move(points)},
+    };
+}
+
 inline nlohmann::json to_json(const Imu& message)
 {
     return nlohmann::json{

@@ -81,6 +81,20 @@ struct LaserScan
     std::vector<double> intensities;
 };
 
+struct Radar_point
+{
+    Vector3 position;
+    Vector3 velocity;
+    double rcs = 0.0;
+};
+
+struct RadarScan
+{
+    Timestamp timestamp;
+    std::string frame_id;
+    std::vector<Radar_point> points;
+};
+
 struct Imu
 {
     Timestamp timestamp;

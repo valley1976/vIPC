@@ -1,5 +1,8 @@
 # Windows Release 安装与使用
 
+> SDK 1.0.0-rc24 起 `monitor` 已合并到 `workbench`；本文命令按
+> `workbench` 更新，详见 [workbench_usage.md](workbench_usage.md)。
+
 测试程序位于构建树：
 
 ```text
@@ -22,7 +25,9 @@ out\Windows_x86_64_Release\
 out\Windows_x86_64_Release\
   bin\
     supervisor.exe
-    monitor.exe
+    workbench.exe
+    mcap_replay.exe
+    mcap_recover.exe
     multi_topic_demo.exe
     recording_demo.exe
     recorder_demo.exe
@@ -71,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 `
   -Target base
 ```
 
-安装工具和 monitor：
+安装工具（supervisor / workbench / mcap 工具）：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 `
@@ -136,12 +141,11 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 `
   --config topology.json
 ```
 
-带 monitor：
+同时在另一个终端启动 workbench：
 
 ```powershell
-.\out\Windows_x86_64_Release\bin\supervisor.exe `
-  --config topology.json `
-  --monitor
+.\out\Windows_x86_64_Release\bin\workbench.exe `
+  --application valley-demo
 ```
 
 Supervisor 会创建：
@@ -160,7 +164,7 @@ channel_registry
 
 ---
 
-## 4. 运行 Monitor
+## 4. 运行 Workbench 监控
 
 地址：
 
@@ -171,15 +175,15 @@ ipc://vIPC-CHN-<application>
 启动 UI：
 
 ```powershell
-.\out\Windows_x86_64_Release\bin\monitor.exe `
-  --address ipc://vIPC-CHN-valley-demo
+.\out\Windows_x86_64_Release\bin\workbench.exe `
+  --application valley-demo
 ```
 
 一次性采样：
 
 ```powershell
-.\out\Windows_x86_64_Release\bin\monitor.exe `
-  --address ipc://vIPC-CHN-valley-demo `
+.\out\Windows_x86_64_Release\bin\workbench.exe `
+  --application valley-demo `
   --once
 ```
 
@@ -194,7 +198,8 @@ recorder multi-topic/multi-topic mode=sync written=423 dropped=0
          pre_roll=0 late=0 pub_fail=0
 ```
 
-Monitor 主路径直接读取：
+加 `--config topology.json` 后可以控制 supervisor、编辑拓扑、录制和回放。
+Workbench 主路径直接读取：
 
 ```text
 dsh-metrics-<application>
@@ -220,7 +225,7 @@ powershell -ExecutionPolicy Bypass -File `
   -Duration 70
 ```
 
-默认会启动 monitor 窗口。
+默认会启动 workbench 窗口。
 
 仅 CI 使用：
 
@@ -228,7 +233,7 @@ powershell -ExecutionPolicy Bypass -File `
 -Headless
 ```
 
-`-Headless` 会禁止 monitor。
+`-Headless` 会禁止 workbench 窗口，脚本仍会执行 `workbench --once` 快照。
 
 ### recording_demo
 
@@ -353,7 +358,7 @@ metrics:         dsh-metrics-<application>
                  channel_registry
 ```
 
-Monitor 从 address 推导 metrics 名：
+Workbench 从 address / application 推导 metrics 名：
 
 ```text
 ipc://vIPC-CHN-<application>
@@ -386,7 +391,7 @@ Chunk pool
 Supervisor
 Broker
 Recorder
-Monitor
+Workbench
 ```
 
 ---

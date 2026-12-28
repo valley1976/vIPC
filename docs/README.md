@@ -4,6 +4,7 @@
 
 - [快速开始](getting_started.md)
 - [运行手册](runbook.md)
+- [Workbench 使用](workbench_usage.md)
 - [控制端点与动态库](runtime_addressing.md)
 - [Linux Release 使用](linux_release_usage.md)
 - [Windows Release 使用](windows_release_usage.md)

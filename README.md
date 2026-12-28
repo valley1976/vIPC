@@ -123,21 +123,35 @@ Linux：
 _runtime/Linux_x86_64_Release/valley_drive/run_demo.sh "" 30
 ```
 
-构建 examples 后，可执行文件（以及 valley_drive 的 `run_demo` 脚本、
-`topology.json`、`scenario.json`）会复制到仓库根
+L3 性能 profile：
+
+```bash
+VALLEY_DRIVE_RUN_DIR=/home/<user>/valley_runs \
+_runtime/Linux_x86_64_Release/valley_drive/run_l3.sh "" 30
+```
+
+构建 examples 后，可执行文件（以及 valley_drive 的 `run_demo` / `run_l3`
+脚本、demo/L3 的 topology 和 scenario）会复制到仓库根
 `_runtime/<OS>_<ARCH>_<BuildType>/`：例如
 `_runtime/Windows_x86_64_Release/minimal/`、
 `_runtime/Windows_x86_64_Release/valley_drive/`。运行脚本会自动从 `dist/`
-查找 SDK 的 `supervisor` / `monitor`，优先从平台运行目录查找示例可执行文件；
+查找 SDK 的 `supervisor` / `workbench`（旧 SDK 回退到 `monitor`），优先从平台
+运行目录查找示例可执行文件；
 topology、scenario 和录制产物都写到本次运行目录，不会修改 SDK 目录。
 
-`valley_drive` 实现「谷道通勤」场景：`sensor` 进程以 200Hz 单车模型驱动
-4 路相机、IMU、LiDAR、GNSS、Odometry、Chassis；`processor` 进程消费数据、
-统计指标并通过 Trigger_client 发送四个驾驶事件；`recorder` 进程用
-Trigger_sink 接收 Trigger 并录制 3 个 MCAP bundle。camera / lidar 使用
-ROS 2 `RawImage` / `LaserScan`，其余使用
+`valley_drive` 实现「谷道通勤」场景，并通过 profile 支持功能验证和 L3
+性能验证：`demo` 使用 4 路 640×480 相机和 4 个事件；`l3` 使用 8 路
+1280×720 相机、2 路 LiDAR、5 路 Radar 和 6 个事件。`sensor` 进程以
+200Hz 单车模型驱动传感器；`processor` 进程消费数据、统计指标并通过
+Trigger_client 发送 Trigger；`recorder` 进程用 Trigger_sink 接收 Trigger
+并录制 MCAP bundle。camera / lidar 使用 ROS 2 `RawImage` / `LaserScan`，其余使用
 Foxglove JSON schema。详细验收方式和内容校验见
 [examples/valley_drive/README.md](examples/valley_drive/README.md)。
+
+SDK 1.0.0-rc24 起 `monitor` 已合并进 `workbench`：`workbench --application
+valley-drive` 进入监控，`--once` 输出一次快照；加 `--config` 后还可以控制
+supervisor、编辑拓扑、录制和回放。完整用法见
+[docs/workbench_usage.md](docs/workbench_usage.md)。
 
 ## Benchmark
 
@@ -190,3 +204,7 @@ benchmark 编译运行
 
 示例和 benchmark 应固定到某个 Valley release 版本。升级 SDK 时同步更新
 `docs/` 和 `ci/` 中的版本说明。
+
+当前示例和文档已按 `1.0.0-rc24` 同步：demo runner 使用 `workbench` 监控，
+demo recorder 暴露 `data::Recorder_control_server` 供 workbench external
+录制模式接管。

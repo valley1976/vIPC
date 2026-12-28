@@ -128,6 +128,7 @@ Write-Host "example: $exe"
 Write-Host "sdk: $release"
 
 $supervisor = Join-Path $bin_dir "supervisor.exe"
+$workbench = Join-Path $bin_dir "workbench.exe"
 $monitor = Join-Path $bin_dir "monitor.exe"
 foreach ($path in @($exe, $supervisor)) {
     if (-not (Test-Path $path)) {
@@ -160,7 +161,14 @@ if (-not $application) {
 Write-Host "application: $application"
 
 $processes = @()
-$monitor_start = $null
+$ui_start = $null
+$ui = if (Test-Path $workbench) {
+    $workbench
+} elseif (Test-Path $monitor) {
+    $monitor
+} else {
+    $null
+}
 try {
     Write-Host "==> supervisor"
     $processes += Start-Process -FilePath $supervisor `
@@ -219,26 +227,36 @@ try {
         -RedirectStandardOutput (Join-Path $run_dir "sensor.out") `
         -RedirectStandardError (Join-Path $run_dir "sensor.err")
 
-    if (-not $Headless -and (Test-Path $monitor)) {
-        Write-Host "==> monitor"
-        $monitor_start = Get-Date
-        $cmd = 'start "" "' + $monitor + '" --application "' + $application + '"'
+    if (-not $Headless -and $ui) {
+        if ($ui -eq $workbench) {
+            Write-Host "==> workbench"
+        } else {
+            Write-Host "==> monitor"
+        }
+        $ui_start = Get-Date
+        $cmd = 'start "" "' + $ui + '" --application "' + $application + '"'
         & cmd.exe /c $cmd
     }
 
     Write-Host "running for $($Duration + 2) seconds"
     Start-Sleep -Seconds ($Duration + 2)
 
-    if (Test-Path $monitor) {
-        Write-Host "==> monitor snapshot"
-        & $monitor --application $application --once
+    if ($ui) {
+        if ($ui -eq $workbench) {
+            Write-Host "==> workbench snapshot"
+        } else {
+            Write-Host "==> monitor snapshot"
+        }
+        & $ui --application $application --once
     }
     Start-Sleep -Seconds 2
 } finally {
-    if ($monitor_start) {
-        Get-Process monitor -ErrorAction SilentlyContinue |
-            Where-Object { $_.StartTime -ge $monitor_start } |
-            Stop-Process -Force -ErrorAction SilentlyContinue
+    if ($ui_start) {
+        foreach ($name in @("workbench", "monitor")) {
+            Get-Process $name -ErrorAction SilentlyContinue |
+                Where-Object { $_.StartTime -ge $ui_start } |
+                Stop-Process -Force -ErrorAction SilentlyContinue
+        }
     }
     foreach ($process in $processes) {
         if ($process -and -not $process.HasExited) {
