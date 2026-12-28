@@ -1,0 +1,217 @@
+{
+  "application": "valley-drive",
+  "channel": [
+    {
+      "group": "/sensor",
+      "subscriber": [
+        "realtime",
+        "recorder",
+        "recorder_pull"
+      ],
+      "description": "L3 sensor and vehicle stream",
+      "topic": [
+        {
+          "name": "/sensor/camera_front_center",
+          "description": "front center camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_front_left",
+          "description": "front left camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_front_right",
+          "description": "front right camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_left",
+          "description": "left camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_right",
+          "description": "right camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_rear_left",
+          "description": "rear left camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_rear_right",
+          "description": "rear right camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/camera_rear_center",
+          "description": "rear center camera 1280x720 mono8 @ 15Hz",
+          "ring_size": 256,
+          "data_size": 1048576
+        },
+        {
+          "name": "/sensor/lidar_front_roof",
+          "description": "front roof LiDAR 2048 points @ 10Hz",
+          "ring_size": 128,
+          "data_size": 65536
+        },
+        {
+          "name": "/sensor/lidar_rear_roof",
+          "description": "rear roof LiDAR 2048 points @ 10Hz",
+          "ring_size": 128,
+          "data_size": 65536
+        },
+        {
+          "name": "/sensor/radar_front_long",
+          "description": "front long-range radar @ 20Hz",
+          "ring_size": 256,
+          "data_size": 32768
+        },
+        {
+          "name": "/sensor/radar_front_left",
+          "description": "front left corner radar @ 20Hz",
+          "ring_size": 256,
+          "data_size": 32768
+        },
+        {
+          "name": "/sensor/radar_front_right",
+          "description": "front right corner radar @ 20Hz",
+          "ring_size": 256,
+          "data_size": 32768
+        },
+        {
+          "name": "/sensor/radar_rear_left",
+          "description": "rear left corner radar @ 20Hz",
+          "ring_size": 256,
+          "data_size": 32768
+        },
+        {
+          "name": "/sensor/radar_rear_right",
+          "description": "rear right corner radar @ 20Hz",
+          "ring_size": 256,
+          "data_size": 32768
+        },
+        {
+          "name": "/sensor/imu",
+          "description": "IMU @ 200Hz",
+          "ring_size": 4096,
+          "data_size": 4096
+        },
+        {
+          "name": "/sensor/gnss",
+          "description": "GNSS LocationFix @ 10Hz",
+          "ring_size": 256,
+          "data_size": 4096
+        },
+        {
+          "name": "/vehicle/ego_state",
+          "description": "Odometry @ 100Hz",
+          "ring_size": 2048,
+          "data_size": 4096
+        },
+        {
+          "name": "/vehicle/chassis",
+          "description": "steering column JointState @ 50Hz",
+          "ring_size": 1024,
+          "data_size": 1024
+        },
+        {
+          "name": "/event/driving_event",
+          "subscriber": [
+            "realtime",
+            "event_watcher",
+            "event_pull"
+          ],
+          "description": "driving event Log",
+          "ring_size": 64,
+          "data_size": 4096
+        }
+      ]
+    }
+  ],
+  "shared": [
+    {
+      "name": "param",
+      "size": "512B"
+    }
+  ],
+  "notification": [
+    {
+      "name": "FAULT",
+      "event": [
+        "camera_occluded",
+        "aeb_triggered",
+        "slippery_road",
+        "driver_takeover",
+        "sensor_degraded",
+        "redundancy_switch"
+      ]
+    }
+  ],
+  "broker": [
+    {
+      "name": "broker",
+      "cyclic_task": [
+        {
+          "name": "main_loop",
+          "affinity": 0,
+          "priority": ""
+        },
+        {
+          "name": "health_check",
+          "affinity": 0,
+          "priority": ""
+        },
+        {
+          "name": "metrics_flush",
+          "affinity": 0,
+          "priority": ""
+        },
+        {
+          "name": "watchdog",
+          "affinity": 0,
+          "priority": ""
+        }
+      ]
+    },
+    {
+      "name": "sensor",
+      "cyclic_task": [
+        {
+          "name": "process_heartbeat",
+          "affinity": 0,
+          "priority": ""
+        }
+      ]
+    },
+    {
+      "name": "processor",
+      "cyclic_task": [
+        {
+          "name": "process_heartbeat",
+          "affinity": 0,
+          "priority": ""
+        }
+      ]
+    },
+    {
+      "name": "recorder",
+      "cyclic_task": [
+        {
+          "name": "process_heartbeat",
+          "affinity": 0,
+          "priority": ""
+        }
+      ]
+    }
+  ]
+}
